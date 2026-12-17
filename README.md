@@ -61,13 +61,14 @@ loterias-ml/
 │   ├── services/                 # Cliente HTTP e leitura/escrita Parquet
 │   ├── ui/                       # Componentes visuais Streamlit/Plotly
 │   └── config.py                 # Regras, faixas de preço e bolão CAIXA
+├── scripts/
+│   └── setup_ambiente.bat        # Script de sincronização no Windows
 ├── tests/                        # Testes unitários (Pytest)
 ├── .pre-commit-config.yaml       # Hooks locais de qualidade
 ├── .python-version               # Versão fixada do Python (3.12)
 ├── app.py                        # Ponto de entrada do Streamlit
 ├── pyproject.toml                # Dependências, Ruff, Pytest e Taskipy
-├── requirements.txt              # Exportado via uv para o Streamlit Cloud
-└── setup_ambiente.bat            # Script de sincronização no Windows
+└── requirements.txt              # Exportado via uv para o Streamlit Cloud
 ```
 
 ---
@@ -82,12 +83,12 @@ loterias-ml/
 
 ```bash
 # 1. Clonar o repositório
-git clone https://github.com/RicardViana/loterias-ml.git
+git clone [https://github.com/RicardViana/loterias-ml.git](https://github.com/RicardViana/loterias-ml.git)
 cd loterias-ml
 
 # 2. Sincronizar ambiente virtual (Python 3.12), requirements.txt e pre-commit
 # No Windows:
-setup_ambiente.bat
+scripts\setup_ambiente.bat
 
 # Em Linux/macOS:
 uv sync

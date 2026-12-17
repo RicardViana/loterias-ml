@@ -26,7 +26,7 @@ git init
 uv python pin 3.12
 
 :: 3. Criar .venv, exportar requirements.txt e instalar hooks do pre-commit
-setup_ambiente.bat
+scripts\setup_ambiente.bat
 
 :: 4. Confirmar versão do interpretador
 uv run python --version
@@ -34,7 +34,7 @@ uv run python --version
 
 No VS Code, selecione o interpretador em `Ctrl + Shift + P` → **Python: Select Interpreter** → `.venv\Scripts\python.exe`.
 
-> **Atenção no `.gitignore`:** mantenha `*.code-workspace` listado no `.gitignore` para evitar versionar arquivos locais do VS Code.
+> **Atenção no `.gitignore`:** mantenha `*.code-workspace` e `criar_estrutura.py` listados no `.gitignore` para evitar versionar arquivos locais do VS Code e scripts auxiliares temporários, mantendo `scripts/setup_ambiente.bat` versionado.
 
 ---
 
@@ -53,7 +53,7 @@ export = "uv export --no-hashes --no-dev --no-emit-project --format requirements
 ```
 
 * A ordem `ruff format . && ruff check --fix . && ruff format .` no `task lint` garante que linhas longas (`E501`) sejam quebradas antes da checagem de lint.
-* Sempre que adicionar ou remover dependências no `pyproject.toml`, execute `setup_ambiente.bat` (ou `uv sync` + `uv run task export`) para manter o `requirements.txt` sincronizado com o `uv.lock`.
+* Sempre que adicionar ou remover dependências no `pyproject.toml`, execute `scripts\setup_ambiente.bat` (ou `uv sync` + `uv run task export`) para manter o `requirements.txt` sincronizado com o `uv.lock`.
 
 ### Validação antes de subir código
 

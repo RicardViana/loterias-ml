@@ -8,4 +8,4 @@ __pycache__/
 .streamlit/secrets.toml
 data/*.tmp
 *.code-workspace
-scripts/
+criar_estrutura.py
