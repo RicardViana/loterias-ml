@@ -14,10 +14,10 @@ jobs:
 
     steps:
       - name: Checkout do repositório
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Instalar uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
 
@@ -25,7 +25,7 @@ jobs:
         run: uv sync --no-dev --frozen
 
       - name: Executar ETL incremental (Full ou Delta)
-        run: uv run python -m loterias_ml.etl.pipeline
+        run: uv run --no-sync python -m loterias_ml.etl.pipeline
 
       - name: Commit e push dos arquivos Parquet atualizados
         run: |

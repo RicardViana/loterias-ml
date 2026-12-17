@@ -3,14 +3,8 @@ name: CI — Lint e Testes
 on:
   push:
     branches: ["main"]
-    paths-ignore:
-      - "data/*.parquet"
-      - "**.md"
   pull_request:
     branches: ["main"]
-
-permissions:
-  contents: read
 
 jobs:
   qualidade:
@@ -18,15 +12,15 @@ jobs:
 
     steps:
       - name: Checkout do repositório
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Instalar uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
 
-      - name: Sincronizar ambiente com dependências de dev
+      - name: Instalar Python e dependências (prod + dev)
         run: uv sync --frozen
 
-      - name: Executar validações (Ruff + Pytest via taskipy)
-        run: uv run task check
+      - name: Rodar lint, formatação e testes
+        run: uv run --no-sync task check
