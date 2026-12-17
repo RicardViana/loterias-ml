@@ -1,0 +1,32 @@
+name: CI — Lint e Testes
+
+on:
+  push:
+    branches: ["main"]
+    paths-ignore:
+      - "data/*.parquet"
+      - "**.md"
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  qualidade:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sincronizar ambiente com dependências de dev
+        run: uv sync --frozen
+
+      - name: Executar validações (Ruff + Pytest via taskipy)
+        run: uv run task check

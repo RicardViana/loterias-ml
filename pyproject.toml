@@ -1,0 +1,42 @@
+[project]
+name = "loterias-ml"
+version = "1.0.0"
+description = "Análise estatística e gerador de jogos (Mega-Sena e Lotofácil) com ML, Parquet e Streamlit"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0.0",
+    "pandas>=2.2.0",
+    "plotly>=5.24.0",
+    "pyarrow>=18.0.0",
+    "requests>=2.32.0",
+    "scikit-learn>=1.5.0",
+    "streamlit>=1.40.0",
+]
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.0.0",
+    "pytest>=8.3.0",
+    "ruff>=0.8.0",
+    "taskipy>=1.14.0",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.taskipy.tasks]
+lint = "ruff format . && ruff check --fix . && ruff format ."
+test = "pytest -v"
+check = "ruff check . && ruff format --check . && pytest -v"
+etl = "python -m loterias_ml.etl.pipeline"
+app = "streamlit run app.py"
+export = "uv export --no-hashes --no-dev --no-emit-project --format requirements-txt -o requirements.txt"

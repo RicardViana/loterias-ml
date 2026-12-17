@@ -1,0 +1,40 @@
+name: Atualizar Dados das Loterias (ETL Incremental)
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  etl-incremental:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Instalar Python e dependências de produção
+        run: uv sync --no-dev --frozen
+
+      - name: Executar ETL incremental (Full ou Delta)
+        run: uv run python -m loterias_ml.etl.pipeline
+
+      - name: Commit e push dos arquivos Parquet atualizados
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/*.parquet
+          if git diff --staged --quiet; then
+            echo "Nenhum concurso novo encontrado."
+          else
+            git commit -m "chore(data): atualiza resultados das loterias via ETL incremental"
+            git push
+          fi
