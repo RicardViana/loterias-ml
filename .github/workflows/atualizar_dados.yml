@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
+    inputs:
+      testar_email:
+        description: "Forçar envio de e-mail de teste"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -43,7 +48,7 @@ jobs:
           fi
 
       - name: Notificar por e-mail (novos resultados)
-        if: steps.commit.outputs.atualizado == 'true'
+        if: steps.commit.outputs.atualizado == 'true' || inputs.testar_email == true
         env:
           EMAIL_USER: ${{ secrets.EMAIL_USER }}
           EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
