@@ -2,6 +2,13 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from loterias_ml.analytics.checker import (
+    AnaliseJogo,
+    JogoPlanilha,
+    analisar_coletivo_planilha,
+    conferir_e_analisar_jogo,
+    ler_planilha_jogos,
+)
 from loterias_ml.config import LOTERIAS, LoteriaConfig, formatar_brl
 from loterias_ml.ml.backtest import executar_backtest_oot
 from loterias_ml.ml.filters import (
@@ -12,19 +19,29 @@ from loterias_ml.ml.filters import (
     obter_filtro_padrao,
 )
 
+PAGINAS = [
+    "Análise e Gerador (ML)",
+    "Conferir Jogos",
+    "Conferir Jogos (Planilha)",
+]
 
-def render_sidebar() -> LoteriaConfig:
+
+def render_sidebar() -> tuple[str, LoteriaConfig]:
     with st.sidebar:
         st.header("Configurações")
         loteria_nome = st.selectbox("Escolha a loteria", list(LOTERIAS.keys()))
         cfg = LOTERIAS[loteria_nome]
 
         st.divider()
+        st.header("Navegação")
+        pagina = st.radio("Escolha a seção", PAGINAS, label_visibility="collapsed")
+
+        st.divider()
         st.caption(
             "Modo **Read-Only**: leitura direta de arquivos Parquet "
             "atualizados automaticamente via GitHub Actions."
         )
-    return cfg
+    return pagina, cfg
 
 
 def render_sidebar_modelo(janela_dinamica: int, total_concursos: int, cfg: LoteriaConfig) -> None:
@@ -112,6 +129,7 @@ def _classificar_quadrante(
     return "Fria e Recente"
 
 
+@st.fragment
 def render_secao_frequencias(freq_df: pd.DataFrame, cfg: LoteriaConfig) -> None:
     st.subheader("Análise das Dezenas")
     tab_freq, tab_quad = st.tabs(["Ranking de Frequência", "Quadrante Quentes × Frias"])
@@ -182,6 +200,7 @@ def render_secao_frequencias(freq_df: pd.DataFrame, cfg: LoteriaConfig) -> None:
         st.dataframe(freq_df.drop(columns=["Numero"]), width="stretch", hide_index=True)
 
 
+@st.fragment
 def render_secao_ml(
     probs_df: pd.DataFrame,
     cfg: LoteriaConfig,
@@ -196,7 +215,7 @@ def render_secao_ml(
     with tog2:
         usar_filtros = st.toggle("Aplicar filtros de equilíbrio estatístico", value=True)
 
-    col_n, col_q, col_cotas, col_perfil, col_modo = st.columns([1, 1, 1, 1.3, 1.7])
+    col_n, col_q, col_cotas, col_perfil = st.columns([1, 1, 1, 1.5])
     with col_n:
         qtd_dezenas = int(
             st.number_input(
@@ -238,13 +257,6 @@ def render_secao_ml(
 
     with col_perfil:
         perfil = st.selectbox("Perfil da aposta", PERFIS_GERACAO)
-
-    with col_modo:
-        modo = st.radio(
-            "Estratégia de geração",
-            ["Amostragem Ponderada pelo ML", "Top Probabilidades (Determinístico)"],
-            horizontal=False,
-        )
 
     filtro_padrao = obter_filtro_padrao(cfg, qtd_dezenas)
     filtro_ativo: FiltroEstatistico | None = filtro_padrao if usar_filtros else None
@@ -350,20 +362,13 @@ def render_secao_ml(
         m1.metric("Valor por jogo", formatar_brl(faixa.valor))
         m2.metric("Valor final estimado", formatar_brl(valor_total))
 
-    deterministico = modo == "Top Probabilidades (Determinístico)"
-    if deterministico and qtd_jogos > 1:
-        st.caption(
-            "No modo determinístico com múltiplos jogos, o Jogo 1 exibe o Top-N exato "
-            "(se passar nos filtros) e os demais usam amostragem ponderada sem repetição."
-        )
-
     if st.button("Gerar jogos", type="primary"):
         try:
             jogos, faltantes = gerar_jogos_personalizados(
                 probs_df=probs_df,
                 qtd_dezenas=qtd_dezenas,
                 qtd_jogos=qtd_jogos,
-                deterministico=deterministico,
+                deterministico=False,
                 perfil=perfil,
                 freq_df=freq_df,
                 fixas=fixas,
@@ -439,6 +444,7 @@ def render_secao_ml(
         st.dataframe(tabela, width="stretch", hide_index=True)
 
 
+@st.fragment
 def render_secao_backtest(df: pd.DataFrame, cfg: LoteriaConfig) -> None:
     st.subheader("Validação do Modelo (Backtesting Out-of-Time)")
     with st.expander("Comparar Random Forest vs. Sorteios Aleatórios (últimos 30 concursos)"):
@@ -466,3 +472,249 @@ def render_secao_backtest(df: pd.DataFrame, cfg: LoteriaConfig) -> None:
             )
             st.plotly_chart(fig_bt, width="stretch")
             st.dataframe(res.detalhes, width="stretch", hide_index=True)
+
+
+def _selecionar_concurso(df: pd.DataFrame, key: str) -> tuple[int, str, list[int]]:
+    df_desc = df.sort_values("concurso", ascending=False).reset_index(drop=True)
+    opcoes = [f"#{int(row['concurso'])} ({row['data']})" for _, row in df_desc.iterrows()]
+    escolha = st.selectbox("Escolha o concurso", opcoes, index=0, key=key)
+    idx = opcoes.index(escolha)
+    row_sel = df_desc.iloc[idx]
+    concurso = int(row_sel["concurso"])
+    data_str = str(row_sel["data"])
+    sorteadas = sorted(int(d) for d in row_sel["dezenas"])
+    return concurso, data_str, sorteadas
+
+
+def _render_bloco_analise_individual(
+    analise: AnaliseJogo,
+    concurso: int,
+    data_str: str,
+    sorteadas: list[int],
+) -> None:
+    if analise.premiado:
+        st.success(
+            f"**{analise.faixa_premiacao}!** Você acertou **{analise.acertos}** dezenas "
+            f"no concurso #{concurso} ({data_str})."
+        )
+    else:
+        st.info(
+            f"Você acertou **{analise.acertos}** dezena(s) no concurso #{concurso} ({data_str}) — "
+            f"{analise.faixa_premiacao}."
+        )
+
+    set_acertos = set(analise.dezenas_acertadas)
+    formatadas = [
+        f"**:green[{d:02d}]**" if d in set_acertos else f"`{d:02d}`" for d in analise.dezenas
+    ]
+    st.markdown("**Suas dezenas:** " + "  •  ".join(formatadas))
+    st.caption("Dezenas sorteadas: " + " - ".join(f"{d:02d}" for d in sorteadas))
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Nota de Equilíbrio", f"{analise.pontuacao_equilibrio}/100")
+    m2.metric("Pares × Ímpares", f"{analise.qtd_pares}P / {analise.qtd_impares}I")
+    m3.metric(
+        "Soma das Dezenas",
+        str(analise.soma),
+        help=f"Faixa ideal: {analise.faixa_soma_ideal[0]} a {analise.faixa_soma_ideal[1]}",
+    )
+    m4.metric("Maior Sequência", str(analise.maior_sequencia))
+
+    m5, m6, m7, m8 = st.columns(4)
+    m5.metric("Baixas × Altas", f"{analise.qtd_baixas} / {analise.qtd_altas}")
+    m6.metric("Dezenas Quentes", str(analise.qtd_quentes))
+    m7.metric("Dezenas Atrasadas", str(analise.qtd_atrasadas))
+    m8.metric(
+        "Score Médio (ML)",
+        f"{analise.score_ml_medio:.2f}%" if analise.score_ml_medio is not None else "—",
+    )
+
+    st.markdown("**Diagnóstico e Dicas Estatísticas**")
+    for dica in analise.dicas:
+        st.markdown(f"- {dica}")
+
+    with st.expander("Desempenho desse jogo em todo o histórico"):
+        if analise.historico_premiacoes:
+            for faixa, qtd in analise.historico_premiacoes.items():
+                st.write(f"- **{faixa}:** {qtd} vez(es)")
+        else:
+            st.write("Essa combinação nunca teria sido premiada nos concursos anteriores.")
+
+
+@st.fragment
+def render_pagina_conferidor(
+    df: pd.DataFrame,
+    cfg: LoteriaConfig,
+    freq_df: pd.DataFrame,
+    probs_df: pd.DataFrame,
+) -> None:
+    st.subheader(f"Conferir Jogo — {cfg.nome}")
+    st.caption(
+        "Selecione o concurso e as dezenas jogadas para conferir o resultado e receber "
+        "uma análise estatística completa do seu palpite."
+    )
+
+    c1, c2 = st.columns([1, 2])
+    with c1:
+        concurso, data_str, sorteadas = _selecionar_concurso(df, key=f"conf_conc_{cfg.slug}")
+    with c2:
+        opcoes_dez = [f"{n:02d}" for n in range(cfg.min_num, cfg.max_num + 1)]
+        escolhidas_str = st.multiselect(
+            f"Selecione de {cfg.min_dezenas_aposta} a {cfg.max_dezenas_aposta} dezenas",
+            options=opcoes_dez,
+            max_selections=cfg.max_dezenas_aposta,
+            key=f"conf_dez_{cfg.slug}",
+        )
+
+    if len(escolhidas_str) < cfg.min_dezenas_aposta:
+        st.info(
+            f"Selecione pelo menos **{cfg.min_dezenas_aposta}** dezenas para conferir "
+            f"(selecionadas: {len(escolhidas_str)})."
+        )
+        return
+
+    dezenas = [int(d) for d in escolhidas_str]
+    analise = conferir_e_analisar_jogo(
+        dezenas=dezenas,
+        df_historico=df,
+        concurso_alvo=concurso,
+        cfg=cfg,
+        freq_df=freq_df,
+        probs_df=probs_df,
+    )
+    st.divider()
+    _render_bloco_analise_individual(analise, concurso, data_str, sorteadas)
+
+
+@st.fragment
+def render_pagina_conferidor_planilha(
+    df: pd.DataFrame,
+    cfg: LoteriaConfig,
+    freq_df: pd.DataFrame,
+    probs_df: pd.DataFrame,
+) -> None:
+    st.subheader(f"Conferir Jogos via Planilha — {cfg.nome}")
+    st.caption(
+        "Importe sua planilha (.xlsx ou .csv) com a coluna de nome e as colunas numeradas "
+        "das dezenas (1, 2, 3...). Linhas ainda em branco são ignoradas automaticamente."
+    )
+
+    c1, c2 = st.columns([1, 2])
+    with c1:
+        concurso, data_str, sorteadas = _selecionar_concurso(df, key=f"plan_conc_{cfg.slug}")
+    with c2:
+        arquivo = st.file_uploader(
+            "Envie sua planilha de jogos",
+            type=["xlsx", "csv"],
+            key=f"plan_up_{cfg.slug}",
+        )
+
+    st.caption(
+        f"**Resultado do concurso #{concurso} ({data_str}):** "
+        + " - ".join(f"{d:02d}" for d in sorteadas)
+    )
+
+    if arquivo is None:
+        return
+
+    try:
+        jogos_lidos, linhas_vazias = ler_planilha_jogos(arquivo, arquivo.name, cfg)
+    except Exception as exc:
+        st.error(f"Erro ao ler a planilha: {exc}")
+        return
+
+    if not jogos_lidos:
+        st.warning("Nenhum jogo preenchido foi encontrado na planilha.")
+        return
+
+    jogos_validos: list[tuple[JogoPlanilha, AnaliseJogo]] = []
+    jogos_invalidos: list[JogoPlanilha] = []
+
+    for j in jogos_lidos:
+        if not j.valido:
+            jogos_invalidos.append(j)
+            continue
+        analise = conferir_e_analisar_jogo(
+            dezenas=j.dezenas,
+            df_historico=df,
+            concurso_alvo=concurso,
+            cfg=cfg,
+            freq_df=freq_df,
+            probs_df=probs_df,
+        )
+        jogos_validos.append((j, analise))
+
+    if linhas_vazias > 0:
+        st.caption(f"ℹ️ {linhas_vazias} linha(s) sem dezenas preenchidas foram ignoradas.")
+
+    if jogos_invalidos:
+        with st.expander(f"⚠️ {len(jogos_invalidos)} jogo(s) com erro de preenchimento"):
+            for inv in jogos_invalidos:
+                st.write(f"- **Linha {inv.linha} ({inv.nome}):** {inv.motivo_invalido}")
+
+    if not jogos_validos:
+        st.warning("Não há jogos válidos para conferir.")
+        return
+
+    jogos_validos.sort(key=lambda item: item[1].acertos, reverse=True)
+    melhor_acerto = max(a.acertos for _, a in jogos_validos)
+    qtd_premiados = sum(1 for _, a in jogos_validos if a.premiado)
+    media_acertos = sum(a.acertos for _, a in jogos_validos) / len(jogos_validos)
+    coletivo = analisar_coletivo_planilha(jogos_validos, cfg)
+
+    st.divider()
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Jogos Válidos", len(jogos_validos))
+    k2.metric("Melhor Resultado", f"{melhor_acerto} acerto(s)")
+    k3.metric("Jogos Premiados", qtd_premiados)
+    k4.metric("Média de Acertos", f"{media_acertos:.2f}")
+
+    linhas_tab = []
+    for j, a in jogos_validos:
+        status_dup = f"Duplicado de {j.duplicado_de}" if j.duplicado_de else "OK"
+        linhas_tab.append(
+            {
+                "Participante": j.nome,
+                "Dezenas": " - ".join(f"{d:02d}" for d in a.dezenas),
+                "Acertos": a.acertos,
+                "Acertadas": " - ".join(f"{d:02d}" for d in a.dezenas_acertadas) or "—",
+                "Premiação": a.faixa_premiacao,
+                "Pares/Ímp.": f"{a.qtd_pares}/{a.qtd_impares}",
+                "Soma": a.soma,
+                "Equilíbrio": f"{a.pontuacao_equilibrio}/100",
+                "Validação": status_dup,
+            }
+        )
+
+    st.dataframe(pd.DataFrame(linhas_tab), width="stretch", hide_index=True)
+
+    st.divider()
+    st.markdown("### Análise Coletiva da Planilha e Dicas")
+    g1, g2, g3 = st.columns(3)
+    g1.metric(
+        "Cobertura do Volante",
+        f"{coletivo['cobertas']}/{coletivo['total_volante']} ({coletivo['pct_cobertura']}%)",
+    )
+    g2.metric("Nota Média de Equilíbrio", f"{coletivo['media_equilibrio']}/100")
+    g3.metric("Jogos Duplicados", coletivo["qtd_duplicados"])
+
+    for dica in coletivo["dicas_grupo"]:
+        st.markdown(f"- {dica}")
+
+    if coletivo["top_repetidas"]:
+        top_str = ", ".join(f"**{d:02d}** ({q}x)" for d, q in coletivo["top_repetidas"])
+        st.caption(f"Dezenas mais escolhidas na planilha: {top_str}")
+
+    st.divider()
+    st.markdown("### Inspecionar Jogo Individual")
+    labels_ind = [
+        f"{j.nome} (Linha {j.linha}) — {a.acertos} acerto(s) | Nota {a.pontuacao_equilibrio}/100"
+        for j, a in jogos_validos
+    ]
+    escolha_ind = st.selectbox(
+        "Escolha um jogo da planilha para ver as dicas detalhadas",
+        labels_ind,
+        key=f"plan_ind_{cfg.slug}",
+    )
+    _, analise_sel = jogos_validos[labels_ind.index(escolha_ind)]
+    _render_bloco_analise_individual(analise_sel, concurso, data_str, sorteadas)
