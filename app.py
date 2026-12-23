@@ -7,6 +7,7 @@ from loterias_ml.services.storage import carregar_historico_parquet
 from loterias_ml.ui.components import (
     render_info_jogo,
     render_resumo_concursos,
+    render_secao_backtest,
     render_secao_frequencias,
     render_secao_ml,
     render_sidebar,
@@ -64,7 +65,17 @@ def main() -> None:
     with st.spinner("Treinando modelo com o histórico recente..."):
         dezenas_tuple = tuple(tuple(d) for d in df["dezenas"])
         probs_df = treinar_modelo_cached(dezenas_tuple, cfg, janela_dinamica)
-    render_secao_ml(probs_df, cfg)
+
+    ultimas_dezenas = [int(d) for d in df.iloc[-1]["dezenas"]]
+    render_secao_ml(
+        probs_df,
+        cfg,
+        freq_df=freq_df,
+        ultimas_dezenas=ultimas_dezenas,
+    )
+
+    st.divider()
+    render_secao_backtest(df, cfg)
 
 
 if __name__ == "__main__":

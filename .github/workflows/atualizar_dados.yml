@@ -28,13 +28,32 @@ jobs:
         run: uv run --no-sync python -m loterias_ml.etl.pipeline
 
       - name: Commit e push dos arquivos Parquet atualizados
+        id: commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/*.parquet
           if git diff --staged --quiet; then
             echo "Nenhum concurso novo encontrado."
+            echo "atualizado=false" >> "$GITHUB_OUTPUT"
           else
             git commit -m "chore(data): atualiza resultados das loterias via ETL incremental"
             git push
+            echo "atualizado=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Notificar por e-mail (novos resultados)
+        if: steps.commit.outputs.atualizado == 'true'
+        env:
+          EMAIL_USER: ${{ secrets.EMAIL_USER }}
+          EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+        run: uv run --no-sync python -m loterias_ml.etl.notifier --status sucesso
+
+      - name: Notificar por e-mail (falha no ETL)
+        if: failure()
+        env:
+          EMAIL_USER: ${{ secrets.EMAIL_USER }}
+          EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+        run: uv run --no-sync python -m loterias_ml.etl.notifier --status erro
