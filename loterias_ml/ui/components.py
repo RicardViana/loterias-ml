@@ -1,3 +1,5 @@
+from io import BytesIO
+
 import pandas as pd
 import plotly.express as px
 import streamlit as st
@@ -200,6 +202,21 @@ def render_secao_frequencias(freq_df: pd.DataFrame, cfg: LoteriaConfig) -> None:
         st.dataframe(freq_df.drop(columns=["Numero"]), width="stretch", hide_index=True)
 
 
+def _gerar_planilha_xlsx(jogos: list[list[str]]) -> bytes:
+    """Gera planilha .xlsx no formato compatível com o Conferidor de Planilha."""
+    linhas = []
+    for idx, jogo in enumerate(jogos, start=1):
+        linha: dict[str, str | int] = {"Nome": f"Jogo {idx:02d}"}
+        for pos, dez in enumerate(jogo, start=1):
+            linha[str(pos)] = int(dez)
+        linhas.append(linha)
+
+    df_exp = pd.DataFrame(linhas)
+    buffer = BytesIO()
+    df_exp.to_excel(buffer, index=False, engine="openpyxl")
+    return buffer.getvalue()
+
+
 @st.fragment
 def render_secao_ml(
     probs_df: pd.DataFrame,
@@ -208,6 +225,11 @@ def render_secao_ml(
     ultimas_dezenas: list[int] | None = None,
 ) -> None:
     st.subheader("Gerador de Jogos (Random Forest)")
+    st.caption(
+        "O ranking de probabilidades do ML é fixo para o concurso atual. A cada clique em "
+        "**Gerar jogos**, novas combinações são sorteadas com peso proporcional a esse ranking "
+        "(e aos filtros estatísticos ativos)."
+    )
 
     tog1, tog2 = st.columns(2)
     with tog1:
@@ -362,6 +384,8 @@ def render_secao_ml(
         m1.metric("Valor por jogo", formatar_brl(faixa.valor))
         m2.metric("Valor final estimado", formatar_brl(valor_total))
 
+    state_key = f"ultimo_lote_{cfg.slug}"
+
     if st.button("Gerar jogos", type="primary"):
         try:
             jogos, faltantes = gerar_jogos_personalizados(
@@ -381,63 +405,121 @@ def render_secao_ml(
             return
 
         if not jogos:
+            st.session_state.pop(state_key, None)
             st.warning(
                 "Nenhum jogo atendeu aos filtros escolhidos. Tente ampliar as faixas de "
                 "pares, soma ou sequência no expander de personalização."
             )
             return
 
+        st.session_state[state_key] = {
+            "jogos": jogos,
+            "faltantes": faltantes,
+            "qtd_dezenas": qtd_dezenas,
+            "qtd_jogos_solicitados": qtd_jogos,
+            "eh_bolao": eh_bolao,
+            "qtd_cotas": qtd_cotas,
+            "perfil": perfil,
+        }
+
+    lote = st.session_state.get(state_key)
+    if lote:
+        jogos = lote["jogos"]
+        faltantes = lote["faltantes"]
+        lote_dez = lote["qtd_dezenas"]
+        lote_bolao = lote["eh_bolao"]
+        lote_cotas = lote["qtd_cotas"]
+        lote_perfil = lote["perfil"]
+        faixa_lote = cfg.obter_faixa(lote_dez)
+
         if faltantes > 0:
             st.warning(
                 f"Os filtros estão restritivos: foram encontrados **{len(jogos)}** de "
-                f"**{qtd_jogos}** jogos solicitados."
+                f"**{lote['qtd_jogos_solicitados']}** jogos solicitados."
             )
 
-        if eh_bolao and qtd_cotas is not None:
-            valor_cota = cfg.calcular_valor_por_pessoa(qtd_dezenas, len(jogos), qtd_cotas)
-            valor_real = cfg.calcular_valor_total(qtd_dezenas, len(jogos))
-            avaliacao = cfg.avaliar_bolao_caixa(qtd_dezenas, len(jogos), qtd_cotas)
+        if lote_bolao and lote_cotas is not None:
+            valor_cota = cfg.calcular_valor_por_pessoa(lote_dez, len(jogos), lote_cotas)
+            valor_real = cfg.calcular_valor_total(lote_dez, len(jogos))
+            avaliacao = cfg.avaliar_bolao_caixa(lote_dez, len(jogos), lote_cotas)
             tipo_bolao = "Bolão Oficial CAIXA" if avaliacao.oficial_caixa else "Bolão Informal"
             resumo_custo = (
-                f"{tipo_bolao} com **{qtd_cotas} pessoas** — "
+                f"{tipo_bolao} com **{lote_cotas} pessoas** — "
                 f"**Total: {formatar_brl(valor_real)}** "
                 f"(**{formatar_brl(valor_cota)} por pessoa**)"
             )
             cabecalho_txt = (
-                f"{cfg.nome} ({tipo_bolao} — {qtd_cotas} pessoas) — "
-                f"{len(jogos)} jogo(s) de {qtd_dezenas} números | Perfil: {perfil}\n"
-                f"Valor unitário: {formatar_brl(faixa.valor)} | "
+                f"{cfg.nome} ({tipo_bolao} — {lote_cotas} pessoas) — "
+                f"{len(jogos)} jogo(s) de {lote_dez} números | Perfil: {lote_perfil}\n"
+                f"Valor unitário: {formatar_brl(faixa_lote.valor)} | "
                 f"Valor total: {formatar_brl(valor_real)} | "
                 f"Valor por pessoa: {formatar_brl(valor_cota)}\n\n"
             )
         else:
-            valor_real = cfg.calcular_valor_total(qtd_dezenas, len(jogos))
+            valor_real = cfg.calcular_valor_total(lote_dez, len(jogos))
             resumo_custo = f"**Valor final: {formatar_brl(valor_real)}**"
             cabecalho_txt = (
-                f"{cfg.nome} — {len(jogos)} jogo(s) de {qtd_dezenas} números | Perfil: {perfil}\n"
-                f"Valor unitário: {formatar_brl(faixa.valor)} | "
+                f"{cfg.nome} — {len(jogos)} jogo(s) de {lote_dez} números | Perfil: {lote_perfil}\n"
+                f"Valor unitário: {formatar_brl(faixa_lote.valor)} | "
                 f"Valor total: {formatar_brl(valor_real)}\n\n"
             )
 
         st.success(
-            f"**{len(jogos)} jogo(s) de {qtd_dezenas} números** gerados para a {cfg.nome} "
-            f"({perfil}) — {resumo_custo}"
+            f"**{len(jogos)} jogo(s) de {lote_dez} números** gerados para a {cfg.nome} "
+            f"({lote_perfil}) — {resumo_custo}"
         )
 
         linhas_export = []
+        dezenas_cobertas: set[int] = set()
         for idx, jogo in enumerate(jogos, start=1):
+            nums = [int(d) for d in jogo]
+            dezenas_cobertas.update(nums)
+            pares = sum(1 for n in nums if n % 2 == 0)
+            impares = len(nums) - pares
+            soma = sum(nums)
             dezenas_fmt = "  •  ".join(jogo)
-            st.markdown(f"**Jogo {idx:02d}:** `{dezenas_fmt}`")
+            st.markdown(
+                f"**Jogo {idx:02d}:** `{dezenas_fmt}` — *{pares}P/{impares}I • Soma: {soma}*"
+            )
             linhas_export.append(f"Jogo {idx:02d}: {' - '.join(jogo)}")
 
-        st.download_button(
-            "Baixar jogos (.txt)",
-            data=cabecalho_txt + "\n".join(linhas_export),
-            file_name=f"jogos_{cfg.slug}.txt",
-            mime="text/plain",
-        )
+        if len(jogos) > 1:
+            total_volante = cfg.max_num - cfg.min_num + 1
+            pct_cob = (len(dezenas_cobertas) / total_volante) * 100
+            st.caption(
+                f"**Cobertura do lote:** {len(dezenas_cobertas)} de {total_volante} dezenas "
+                f"do volante ({pct_cob:.1f}%)."
+            )
+
+        texto_export = cabecalho_txt + "\n".join(linhas_export)
+
+        with st.expander("Copiar resumo pronto para WhatsApp"):
+            st.code(texto_export, language=None)
+
+        dl1, dl2 = st.columns(2)
+        with dl1:
+            st.download_button(
+                "Baixar jogos (.txt)",
+                data=texto_export,
+                file_name=f"jogos_{cfg.slug}.txt",
+                mime="text/plain",
+                width="stretch",
+            )
+        with dl2:
+            st.download_button(
+                "Baixar planilha p/ Conferidor (.xlsx)",
+                data=_gerar_planilha_xlsx(jogos),
+                file_name=f"jogos_{cfg.slug}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                width="stretch",
+            )
 
     with st.expander("Ver ranking de probabilidades calculado pelo modelo"):
+        top_fixo = sorted(probs_df.head(qtd_dezenas)["Dezena"].tolist())
+        st.info(
+            f"**Top-{qtd_dezenas} fixo do modelo (concurso atual):** "
+            + "  •  ".join(f"`{d}`" for d in top_fixo)
+        )
         tabela = probs_df[["Dezena", "Probabilidade_ML"]].copy()
         tabela["Probabilidade_ML"] = (tabela["Probabilidade_ML"] * 100).round(2)
         tabela.rename(columns={"Probabilidade_ML": "Score ML (%)"}, inplace=True)

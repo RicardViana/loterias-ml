@@ -24,11 +24,12 @@ Aplicação completa em **Python** e **Streamlit** para análise estatística, g
   * **Ranking de Frequência:** gráfico interativo das dezenas mais sorteadas com atraso atual.
   * **Quadrante Quentes × Frias:** gráfico de dispersão (*Frequência × Atraso Atual*) dividido pelas medianas, destacando dezenas *Quentes e Atrasadas*, *Quentes e Recentes*, *Frias e Atrasadas* e *Frias e Recentes*.
 * **Gerador de Jogos (`RandomForestClassifier`):**
-  * **Amostragem Ponderada:** sorteia combinações respeitando o peso calculado pelo modelo (150 árvores, `max_depth=6`, `class_weight="balanced"`) com janela dinâmica de treino.
+  * **Ranking Fixo + Amostragem Ponderada:** o modelo (150 árvores, `max_depth=6`, `class_weight="balanced"`, janela dinâmica) calcula um ranking determinístico por concurso (com destaque do **Top-N fixo do modelo** na tabela de scores) e sorteia novas combinações ponderadas por esse ranking a cada clique.
   * **Perfis de Aposta:** *Equilibrado (ML)*, *Foco nas Quentes* e *Foco nas Atrasadas*.
   * **Filtros de Equilíbrio Estatístico:** faixas automáticas e ajustáveis de pares/ímpares, soma das dezenas, máximo de consecutivos e repetidas do concurso anterior (Lotofácil), recalculadas dinamicamente conforme a quantidade de dezenas.
   * **Personalização:** dezenas **fixas** (obrigatórias em todos os jogos) e **excluídas**.
-  * **Modo Bolão:** cálculo de valor unitário, total e por cota/pessoa, validação automática de compatibilidade com **Bolão Oficial CAIXA** vs. **Bolão Informal** e exportação dos jogos em `.txt`.
+  * **Métricas do Lote e Exportação Integrada:** exibe `Pares/Ímpares` e `Soma` em cada jogo gerado, calcula a **cobertura percentual do volante** para lotes com múltiplos jogos, gera bloco pronto para **WhatsApp** com cópia em 1 clique e exporta tanto em **`.txt`** quanto em **`.xlsx` compatível com o Conferidor de Planilha**.
+  * **Modo Bolão:** cálculo de valor unitário, total e por cota/pessoa, além de validação automática de compatibilidade com **Bolão Oficial CAIXA** vs. **Bolão Informal**.
 * **Validação do Modelo (*Backtesting Out-of-Time*):**
   * Avalia os últimos 30 concursos sem *data leakage* (treinando apenas com sorteios anteriores ao corte) e compara o Top-N previsto pelo ML contra a média de 50 jogos aleatórios por concurso.
 
@@ -37,12 +38,12 @@ Aplicação completa em **Python** e **Streamlit** para análise estatística, g
   * Seleção da loteria, concurso e dezenas jogadas.
   * Exibe faixa de premiação, dezenas acertadas em destaque, histórico completo de premiações daquela combinação, **Nota de Equilíbrio (0 a 100)**, score médio no ML e dicas estatísticas personalizadas.
 * **Conferir Jogos (Planilha `.xlsx` / `.csv`):**
-  * Leitura resiliente de planilhas de bolão (detecta automaticamente cabeçalhos mesmo com linhas/colunas em branco, identifica participantes e colunas numeradas de dezenas e ignora linhas ainda vazias).
+  * Leitura resiliente de planilhas de bolão (inclusive a planilha `.xlsx` gerada diretamente pelo próprio Gerador de Jogos), detectando cabeçalhos mesmo com linhas/colunas em branco e ignorando linhas vazias.
   * Valida erros de preenchimento (dezenas repetidas no mesmo jogo, fora do volante ou fora da faixa permitida) e detecta **jogos duplicados** entre participantes.
   * Gera **Análise Coletiva do Bolão** (cobertura percentual do volante, dezenas mais concentradas, nota média de equilíbrio e dicas para o grupo) e permite inspecionar cada jogo individualmente.
 
 ### 3. Performance, Automação e Segurança (DevSecOps)
-* **Interface Fluida:** uso de `@st.fragment` nos blocos interativos e cache otimizado (`@st.cache_data` e `@st.cache_resource`), evitando recarregamentos completos ao digitar parâmetros.
+* **Interface Fluida:** uso de `@st.fragment` nos blocos interativos, persistência do último lote gerado em `st.session_state` (evitando perda dos jogos ao baixar arquivos) e cache otimizado (`@st.cache_data` e `@st.cache_resource`).
 * **Arquitetura *Read-Only*:** o dashboard lê diretamente arquivos `.parquet` versionados, sem depender da disponibilidade da API da CAIXA em tempo real.
 * **ETL Incremental Diário + Alertas Inteligentes:** GitHub Actions atualiza os dados automaticamente todos os dias e envia notificações por e-mail (Gmail SMTP) separando claramente os **novos concursos salvos** do **resumo dos últimos resultados**, além de alertas imediatos em caso de falha.
 * **Esteira de Segurança em 3 Camadas:**
@@ -57,7 +58,7 @@ Aplicação completa em **Python** e **Streamlit** para análise estatística, g
 | Camada | Ferramentas |
 | :--- | :--- |
 | **Linguagem & Ambiente** | Python 3.12+, `uv` (gerenciamento de pacotes e ambientes virtuais) |
-| **Interface & Visualização** | Streamlit (`@st.fragment`, caching), Plotly Express |
+| **Interface & Visualização** | Streamlit (`@st.fragment`, `session_state`, caching), Plotly Express |
 | **Dados & Planilhas** | Pandas, PyArrow (Parquet), OpenPyXL (`.xlsx`) |
 | **Machine Learning** | Scikit-learn (`RandomForestClassifier`), NumPy |
 | **Qualidade & Automação** | Ruff, Pytest, Taskipy, Pre-commit, GitHub Actions, Dependabot |
@@ -96,7 +97,7 @@ loterias-ml/
 │   ├── services/
 │   │   └── storage.py              # Leitura e persistência em Parquet
 │   ├── ui/
-│   │   └── components.py           # Componentes Streamlit organizados em fragmentos
+│   │   └── components.py           # Componentes Streamlit em fragmentos, exportação .xlsx/.txt e cópia WhatsApp
 │   └── config.py                   # Regras, preços, probabilidades e validação de bolão
 ├── tests/                          # Suíte de testes unitários (22 testes via Pytest)
 │   ├── test_api_client.py
@@ -183,4 +184,4 @@ Em **Settings → Secrets and variables → Actions**, cadastre:
 ## Evolução do Projeto
 
 * **v1:** Estrutura modular com `uv`, ETL incremental em Parquet via GitHub Actions, análise de frequências, gerador com `RandomForestClassifier`, simulador de bolão (Oficial CAIXA vs. Informal), CI com Ruff/Pytest e deploy no Streamlit Cloud.
-* **v2:** Filtros estatísticos dinâmicos, dezenas fixas/excluídas, perfis de aposta (*Equilibrado*, *Quentes*, *Atrasadas*), gráfico de quadrantes *Quentes × Frias*, Backtesting *Out-of-Time*, notificações por e-mail segmentando concursos novos vs. resumo geral, conferidor de jogos (manual e via planilha `.xlsx`/`.csv` com análise coletiva), otimização de fluidez com `@st.fragment` e esteira de segurança DevSecOps (`Ruff S`, `pip-audit`, `gitleaks` e Dependabot para `uv` e `github-actions`).
+* **v2:** Filtros estatísticos dinâmicos, dezenas fixas/excluídas, perfis de aposta (*Equilibrado*, *Quentes*, *Atrasadas*), destaque do Top-N fixo do modelo, métricas por jogo e cobertura do lote, cópia pronta para WhatsApp, exportação `.xlsx` integrada ao conferidor de planilhas, gráfico de quadrantes *Quentes × Frias*, Backtesting *Out-of-Time*, notificações por e-mail segmentando concursos novos vs. resumo geral, conferidor de jogos (manual e planilha com análise coletiva), fluidez com `@st.fragment`/`st.session_state` e esteira DevSecOps (`Ruff S`, `pip-audit`, `gitleaks` e Dependabot para `uv` e `github-actions`).

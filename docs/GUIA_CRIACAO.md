@@ -72,7 +72,7 @@ Executados automaticamente antes de cada `git commit`:
 | `ml/predictor.py` | Calcula janela dinâmica de treino, gera features temporais por dezena e treina o `RandomForestClassifier`. |
 | `ml/filters.py` | Define `FiltroEstatistico`, perfis de geração (*Equilibrado*, *Quentes*, *Atrasadas*), faixas automáticas proporcionais ao tamanho da aposta e gerador com amostragem ponderada. |
 | `ml/backtest.py` | Executa a validação *Out-of-Time* nos últimos 30 concursos comparando Top-N do ML contra média de 50 jogos aleatórios. |
-| `ui/components.py` | Agrupa todos os blocos da interface Streamlit com `@st.fragment`. |
+| `ui/components.py` | Agrupa todos os blocos da interface Streamlit com `@st.fragment`, incluindo métricas por jogo, cobertura do lote, bloco de cópia para WhatsApp, Top-N fixo do modelo e exportação `.xlsx` (`_gerar_planilha_xlsx`) compatível com o conferidor. |
 | `app.py` | Configura a página, gerencia os caches e roteia entre as seções da sidebar. |
 
 ---
@@ -87,14 +87,16 @@ Executados automaticamente antes de cada `git commit`:
   2. Frequência nos últimos 10 concursos;
   3. Frequência nos últimos 50 concursos;
   4. Atraso atual (quantos concursos se passaram sem ser sorteada).
+* **Interpretação do `Score ML (%)`:** devido ao parâmetro `class_weight="balanced"`, a linha neutra das probabilidades previstas fica calibrada em torno de **50%**. O valor representa um índice relativo para ordenação e ponderação das dezenas, não a probabilidade real de sorteio.
 
-### 5.2 Geração Personalizada e Filtros (`ml/filters.py`)
+### 5.2 Geração Personalizada, Filtros e Exportação (`ml/filters.py` e `ui/components.py`)
+* **Ranking determinístico vs. Amostragem ponderada:** o ranking do modelo é fixo para o concurso atual (exibido em destaque como **Top-N fixo do modelo** no expander de ranking), enquanto o botão **Gerar jogos** sorteia novas combinações usando os scores como pesos, permitindo gerar múltiplos jogos variados para bolões.
 * **Perfis de ponderação:**
   * *Equilibrado (ML):* 100% score do Random Forest.
   * *Foco nas Quentes:* mistura score do ML com frequência histórica.
   * *Foco nas Atrasadas:* mistura score do ML com atraso atual.
-* **Amostragem ponderada:** sorteia combinações dando maior probabilidade às dezenas com peso mais alto, respeitando dezenas **fixas** e **excluídas**.
 * **Filtros estatísticos dinâmicos:** ajustam-se automaticamente à loteria e à quantidade de dezenas escolhida (pares/ímpares, faixa de soma, máximo de consecutivos e repetidas do concurso anterior na Lotofácil), com trava de segurança de tentativas para evitar loops infinitos em filtros muito restritivos.
+* **Indicadores e ciclo fechado com o Conferidor:** cada jogo gerado exibe `Pares/Ímpares` e `Soma`; lotes com mais de 1 jogo mostram a **cobertura percentual do volante**; o resumo fica disponível em `st.code` para cópia em 1 clique no WhatsApp e para download em `.txt` ou `.xlsx` (colunas `Nome`, `1`, `2`, ..., `N`, pronto para importar diretamente em *Conferir Jogos (Planilha)*).
 
 ### 5.3 Validação *Out-of-Time* (`ml/backtest.py`)
 * Separa os últimos 30 concursos como conjunto de teste e treina exclusivamente com concursos anteriores ao corte (zero *data leakage*).
@@ -109,7 +111,7 @@ Executados automaticamente antes de cada `git commit`:
 * Calcula a **Nota de Equilíbrio (0 a 100)** avaliando paridade, soma, sequências, distribuição baixas/altas e repetidas (Lotofácil), cruzando com `freq_df` e `probs_df`.
 
 ### Conferência via Planilha (`.xlsx` / `.csv`)
-* **Detecção de cabeçalho:** localiza automaticamente a linha de cabeçalho procurando por `"nome"` ou sequência numérica `"1", "2", "3"` — suportando planilhas com linhas ou colunas em branco nas bordas.
+* **Detecção de cabeçalho:** localiza automaticamente a linha de cabeçalho procurando por `"nome"` ou sequência numérica `"1", "2", "3"` — suportando tanto planilhas manuais com linhas/colunas em branco nas bordas quanto a planilha `.xlsx` exportada pelo Gerador de Jogos.
 * **Saneamento e integridade:** ignora linhas sem dezenas preenchidas, separa jogos inválidos (repetição interna, número fora do volante ou quantidade fora do limite) e detecta **jogos duplicados** entre participantes.
 * **Análise Coletiva:** calcula cobertura percentual do volante, dezenas mais concentradas no grupo, nota média de equilíbrio e alertas acionáveis antes do registro na lotérica.
 
@@ -119,6 +121,7 @@ Executados automaticamente antes de cada `git commit`:
 
 * **Sidebar recolhida por padrão:** `st.set_page_config(..., initial_sidebar_state="collapsed")`, com **Configurações** (loteria) no topo e **Navegação** logo abaixo.
 * **Isolamento com `@st.fragment`:** aplicado em `render_secao_frequencias`, `render_secao_ml`, `render_secao_backtest`, `render_pagina_conferidor` e `render_pagina_conferidor_planilha`. Alterar números, cotas ou filtros reexecuta somente aquele fragmento, tornando o cálculo de resumo instantâneo.
+* **Persistência de lote em `st.session_state`:** o último lote gerado é salvo em `st.session_state[f"ultimo_lote_{cfg.slug}"]`, garantindo que os jogos permaneçam visíveis na tela após o clique nos botões de download (`.txt` / `.xlsx`).
 * **Cache sem warnings de hashing:** a coluna `dezenas` guarda listas Python (não *hashable* pelo padrão do Streamlit), por isso `calcular_frequencias_cached` usa `_df` combinado com chaves leves (`cfg` e `len(df)`):
   ```python
   @st.cache_data(ttl=3600)
