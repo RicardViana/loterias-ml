@@ -98,7 +98,7 @@ scikit-learn==1.10.0
     # via loterias-ml
 scipy==1.18.1
     # via scikit-learn
-starlette==1.10.0
+starlette==1.11.2
     # via streamlit
 streamlit==1.68.0
     # via loterias-ml
