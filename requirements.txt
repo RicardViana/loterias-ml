@@ -70,7 +70,7 @@ pillow==13.0.0
     # via streamlit
 plotly==7.2.0
     # via loterias-ml
-protobuf==7.37.0
+protobuf==7.37.1
     # via streamlit
 pyarrow==26.0.1
     # via
