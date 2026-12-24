@@ -1,33 +1,62 @@
 # 🍀 Loterias ML
 
-Aplicação em Python e Streamlit para análise estatística, geração inteligente de jogos com Machine Learning, gestão de bolões, conferência (manual e via planilha) e validação temporal (*Backtesting Out-of-Time*) das principais loterias da Caixa (Mega-Sena, Lotofácil, Quina e Lotomania).
+![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-App-FF4B4B?logo=streamlit&logoColor=white)
+![uv](https://img.shields.io/badge/Package%20Manager-uv-DE5FE9?logo=astral&logoColor=white)
+![Ruff](https://img.shields.io/badge/Code%20Style-Ruff-D7FF64?logo=ruff&logoColor=black)
+![CI](https://github.com/RicardViana/loterias-ml/actions/workflows/ci.yml/badge.svg)
+![ETL](https://github.com/RicardViana/loterias-ml/actions/workflows/atualizar_dados.yml/badge.svg)
 
-> **Aviso importante:** sorteios de loteria são eventos aleatórios independentes. Este projeto tem finalidade educacional e de portfólio, com foco em Engenharia de Dados, Ciência de Dados, CI/CD e boas práticas de software.
+Aplicação completa em **Python** e **Streamlit** para análise estatística, geração personalizada de apostas com **Machine Learning**, gestão de bolões, conferência de jogos (manual e via planilha) e validação temporal (*Backtesting Out-of-Time*) das principais loterias da CAIXA (**Mega-Sena, Lotofácil, Quina e Lotomania**).
+
+> **Aviso importante:** sorteios de loteria são eventos aleatórios independentes. Este projeto tem caráter educacional e de portfólio, focado em Engenharia de Dados, Ciência de Dados, Automação (CI/CD), Qualidade de Software e Boas Práticas em Python.
 
 ---
 
 ## Principais Funcionalidades
 
-### Análise e Gerador (ML)
-* **Resumo e Regras Oficiais:** tabela de valores, probabilidades, comparativo de estratégias e link oficial da CAIXA para cada modalidade.
-* **Análise das Dezenas:** ranking de frequência histórica e gráfico de quadrantes **Quentes × Frias** (*Frequência × Atraso Atual* com medianas).
-* **Gerador de Jogos (Random Forest):**
-  * Amostragem ponderada baseada em `RandomForestClassifier` (150 árvores, `max_depth=6`, `class_weight="balanced"`) com janela dinâmica de treino.
-  * **Perfis de aposta:** *Equilibrado (ML)*, *Foco nas Quentes* e *Foco nas Atrasadas*.
-  * **Filtros de equilíbrio estatístico:** pares/ímpares, faixa de soma, máximo de consecutivos e repetidas do concurso anterior (Lotofácil), recalculados automaticamente conforme a quantidade de dezenas.
-  * **Personalização:** dezenas fixas (obrigatórias) e excluídas.
-  * **Modo Bolão:** cálculo automático por cota/pessoa, verificação de compatibilidade com **Bolão Oficial CAIXA** vs. Informal e exportação em `.txt`.
-* **Validação do Modelo (*Backtesting Out-of-Time*):** avalia os últimos 30 concursos sem *data leakage*, comparando o Top-N previsto pelo modelo contra a média de 50 jogos aleatórios por sorteio.
+### 1. Análise e Gerador (ML)
+* **Regras e Simulador Oficial:** explicação de cada modalidade, tabela completa de valores e probabilidades, comparativo estratégico (mais jogos simples vs. menos jogos com mais dezenas) e link oficial da CAIXA.
+* **Resumo Atualizado:** total de concursos na base, último sorteio registrado e dezenas sorteadas.
+* **Análise das Dezenas:**
+  * **Ranking de Frequência:** gráfico interativo das dezenas mais sorteadas com atraso atual.
+  * **Quadrante Quentes × Frias:** gráfico de dispersão (*Frequência × Atraso Atual*) dividido pelas medianas, destacando dezenas *Quentes e Atrasadas*, *Quentes e Recentes*, *Frias e Atrasadas* e *Frias e Recentes*.
+* **Gerador de Jogos (`RandomForestClassifier`):**
+  * **Amostragem Ponderada:** sorteia combinações respeitando o peso calculado pelo modelo (150 árvores, `max_depth=6`, `class_weight="balanced"`) com janela dinâmica de treino.
+  * **Perfis de Aposta:** *Equilibrado (ML)*, *Foco nas Quentes* e *Foco nas Atrasadas*.
+  * **Filtros de Equilíbrio Estatístico:** faixas automáticas e ajustáveis de pares/ímpares, soma das dezenas, máximo de consecutivos e repetidas do concurso anterior (Lotofácil), recalculadas dinamicamente conforme a quantidade de dezenas.
+  * **Personalização:** dezenas **fixas** (obrigatórias em todos os jogos) e **excluídas**.
+  * **Modo Bolão:** cálculo de valor unitário, total e por cota/pessoa, validação automática de compatibilidade com **Bolão Oficial CAIXA** vs. **Bolão Informal** e exportação dos jogos em `.txt`.
+* **Validação do Modelo (*Backtesting Out-of-Time*):**
+  * Avalia os últimos 30 concursos sem *data leakage* (treinando apenas com sorteios anteriores ao corte) e compara o Top-N previsto pelo ML contra a média de 50 jogos aleatórios por concurso.
 
-### Conferidores de Jogos
-* **Conferir Jogos (Manual):** seleção de concurso e dezenas com resultado de premiação, desempenho em todo o histórico, nota de equilíbrio (0 a 100), score médio do ML e dicas estatísticas.
-* **Conferir Jogos (Planilha):** importação de arquivos `.xlsx` ou `.csv` com detecção automática de cabeçalho e colunas de dezenas, descarte de linhas em branco, alerta de erros e jogos duplicados, **análise coletiva do bolão** (cobertura do volante, concentração de dezenas e nota média) e inspeção individual.
+### 2. Conferidores de Jogos
+* **Conferir Jogos (Manual):**
+  * Seleção da loteria, concurso e dezenas jogadas.
+  * Exibe faixa de premiação, dezenas acertadas em destaque, histórico completo de premiações daquela combinação, **Nota de Equilíbrio (0 a 100)**, score médio no ML e dicas estatísticas personalizadas.
+* **Conferir Jogos (Planilha `.xlsx` / `.csv`):**
+  * Leitura resiliente de planilhas de bolão (detecta automaticamente cabeçalhos mesmo com linhas/colunas em branco, identifica participantes e colunas numeradas de dezenas e ignora linhas ainda vazias).
+  * Valida erros de preenchimento (dezenas repetidas no mesmo jogo, fora do volante ou fora da faixa permitida) e detecta **jogos duplicados** entre participantes.
+  * Gera **Análise Coletiva do Bolão** (cobertura percentual do volante, dezenas mais concentradas, nota média de equilíbrio e dicas para o grupo) e permite inspecionar cada jogo individualmente.
 
-### Automação, Performance e Qualidade
-* **Performance no Streamlit:** uso de `@st.fragment` nas seções interativas e cache otimizado (`@st.cache_data` e `@st.cache_resource`) para respostas instantâneas.
-* **ETL Incremental Diário:** pipeline via GitHub Actions que atualiza os arquivos Parquet em modo *Read-Only* para o app.
-* **Alertas por E-mail:** notificação automática via Gmail SMTP quando há novos concursos, falhas no ETL ou disparo manual de teste.
-* **Qualidade de Código:** `ruff` (lint e formatação), `pytest`, `pre-commit` (com exportação automática de `requirements.txt` via `uv`) e **Dependabot** para GitHub Actions.
+### 3. Performance, Automação e Qualidade
+* **Interface Fluida:** uso de `@st.fragment` nos blocos interativos e cache otimizado (`@st.cache_data` e `@st.cache_resource`), evitando recarregamentos completos ao digitar parâmetros.
+* **Arquitetura *Read-Only*:** o dashboard lê diretamente arquivos `.parquet` versionados, sem depender da disponibilidade da API da CAIXA em tempo real.
+* **ETL Incremental Diário + Alertas:** GitHub Actions atualiza os dados automaticamente todos os dias e envia notificações por e-mail (Gmail SMTP) quando há novos concursos, falhas no pipeline ou teste manual.
+* **Governança de Código:** `ruff` (lint + formatação), `pytest`, `pre-commit` (com exportação automática de `requirements.txt` via `uv`) e **Dependabot** para GitHub Actions.
+
+---
+
+## Stack Tecnológica
+
+| Camada | Ferramentas |
+| :--- | :--- |
+| **Linguagem & Ambiente** | Python 3.12+, `uv` (gerenciamento de pacotes e ambientes virtuais) |
+| **Interface & Visualização** | Streamlit (`@st.fragment`, caching), Plotly Express |
+| **Dados & Planilhas** | Pandas, PyArrow (Parquet), OpenPyXL (`.xlsx`) |
+| **Machine Learning** | Scikit-learn (`RandomForestClassifier`), NumPy |
+| **Qualidade & Automação** | Ruff, Pytest, Taskipy, Pre-commit, GitHub Actions, Dependabot |
+| **Notificações** | SMTP SSL (Gmail App Password) via GitHub Secrets |
 
 ---
 
@@ -36,80 +65,111 @@ Aplicação em Python e Streamlit para análise estatística, geração intelige
 ```text
 loterias-ml/
 ├── .github/
-│   ├── dependabot.yml              # Atualização automática de GitHub Actions
+│   ├── dependabot.yml              # Atualização semanal automática de GitHub Actions
 │   └── workflows/
-│       ├── atualizar_dados.yml     # ETL incremental diário + notificação por e-mail
-│       └── ci.yml                  # Pipeline de CI (lint e testes)
-├── data/                           # Históricos em formato Parquet
+│       ├── atualizar_dados.yml     # ETL incremental diário + alertas por e-mail
+│       └── ci.yml                  # Pipeline de CI (Ruff + Pytest)
+├── data/                           # Históricos em formato Parquet (Read-Only no app)
+│   ├── lotofacil.parquet
+│   ├── lotomania.parquet
+│   ├── megasena.parquet
+│   └── quina.parquet
 ├── docs/
-│   └── GUIA_CRIACAO.md             # Guia técnico de arquitetura e manutenção
+│   └── GUIA_CRIACAO.md             # Guia técnico completo de arquitetura e reprodução
 ├── loterias_ml/
 │   ├── analytics/
 │   │   ├── checker.py              # Conferidor manual, leitor de planilhas e análise coletiva
 │   │   └── statistics.py           # Cálculo de frequências e atrasos
 │   ├── etl/
-│   │   ├── notifier.py             # Envio de alertas por e-mail (SMTP)
-│   │   └── pipeline.py             # ETL incremental (Full ou Delta)
+│   │   ├── notifier.py             # Notificações por e-mail (sucesso/erro)
+│   │   └── pipeline.py             # ETL incremental (carga Full ou Delta)
 │   ├── ml/
-│   │   ├── backtest.py             # Backtesting Out-of-Time
-│   │   ├── filters.py              # Filtros estatísticos e geração personalizada
-│   │   └── predictor.py            # Modelo Random Forest e janela dinâmica
+│   │   ├── backtest.py             # Backtesting Out-of-Time (ML vs. Aleatório)
+│   │   ├── filters.py              # Filtros estatísticos, perfis e geração de jogos
+│   │   └── predictor.py            # Random Forest e cálculo de janela dinâmica
 │   ├── services/
-│   │   └── storage.py              # Leitura/escrita de arquivos Parquet
+│   │   └── storage.py              # Leitura e persistência em Parquet
 │   ├── ui/
-│   │   └── components.py           # Componentes Streamlit com @st.fragment
-│   └── config.py                   # Configurações, faixas, preços e regras de bolão
-├── tests/                          # Testes unitários (pytest)
+│   │   └── components.py           # Componentes Streamlit organizados em fragmentos
+│   └── config.py                   # Regras, preços, probabilidades e validação de bolão
+├── tests/                          # Suíte de testes unitários (Pytest)
+│   ├── test_backtest.py
+│   ├── test_checker.py
+│   ├── test_config.py
+│   ├── test_filters.py
+│   └── ...
+├── .pre-commit-config.yaml         # Hooks de qualidade e export de requirements.txt
 ├── app.py                          # Ponto de entrada da aplicação Streamlit
-├── pyproject.toml                  # Dependências, tarefas (taskipy) e regras do Ruff
-└── requirements.txt                # Gerado automaticamente via uv export (deploy)
+├── pyproject.toml                  # Dependências, configurações do Ruff e tarefas Taskipy
+├── requirements.txt                # Gerado automaticamente pelo uv para deploy
+└── uv.lock                         # Lockfile determinístico das dependências
 ```
 
 ---
 
 ## Como Executar Localmente
 
-Pré-requisitos: **Python 3.12+** e **[uv](https://docs.astral.sh/uv/)**.
+### Pré-requisitos
+* **Python 3.12+**
+* **[uv](https://docs.astral.sh/uv/)** instalado
 
-1. Clone o repositório e instale as dependências:
+### Passo a passo
+
+1. **Clone o repositório e instale as dependências:**
    ```bash
    git clone [https://github.com/RicardViana/loterias-ml.git](https://github.com/RicardViana/loterias-ml.git)
    cd loterias-ml
    uv sync
    ```
 
-2. (Opcional) Execute o ETL localmente para garantir os dados mais recentes:
+2. **(Recomendado) Ative os hooks do `pre-commit`:**
+   ```bash
+   uv run pre-commit install
+   ```
+
+3. **(Opcional) Execute o ETL localmente para atualizar os Parquets:**
    ```bash
    uv run python -m loterias_ml.etl.pipeline
    ```
 
-3. Inicie a aplicação:
+4. **Inicie o dashboard:**
    ```bash
    uv run task app
    ```
 
 ---
 
-## Comandos Úteis (`taskipy`)
+## Comandos de Desenvolvimento (`taskipy`)
 
-| Comando | Descrição |
+| Comando | Ação |
 | :--- | :--- |
-| `uv run task app` | Inicia o dashboard Streamlit localmente |
-| `uv run task lint` | Executa formatação e verificação com `ruff` |
-| `uv run task check` | Executa a suíte de testes unitários (`pytest`) |
-| `uv run python -m loterias_ml.etl.pipeline` | Roda o ETL incremental manualmente |
-| `uv run python -m loterias_ml.etl.notifier --status sucesso` | Testa o envio de notificação por e-mail |
+| `uv run task app` | Sobe o app Streamlit localmente |
+| `uv run task lint` | Formata e valida o código com `ruff` |
+| `uv run task check` | Executa todos os testes unitários com `pytest` |
+| `uv run python -m loterias_ml.etl.pipeline` | Roda o ETL incremental (Full ou Delta) |
+| `uv run python -m loterias_ml.etl.notifier --status sucesso` | Testa o envio de notificação por e-mail localmente |
 
 ---
 
-## Configuração dos Alertas no GitHub Actions
+## Automação e Alertas (GitHub Actions)
 
-Em **Settings → Secrets and variables → Actions**, cadastre os 3 *Repository secrets*:
+### Secrets necessários
+Em **Settings → Secrets and variables → Actions**, cadastre:
 
-| Secret | Valor |
+| Secret | Descrição |
 | :--- | :--- |
 | `EMAIL_USER` | Endereço do Gmail remetente |
 | `EMAIL_PASS` | Senha de app de 16 caracteres do Google (sem espaços) |
-| `EMAIL_TO` | E-mail destinatário das notificações |
+| `EMAIL_TO` | E-mail que receberá os avisos do ETL |
 
-Para testar sem aguardar um novo sorteio, acesse **Actions → Atualizar Dados das Loterias (ETL Incremental) → Run workflow** e marque **Forçar envio de e-mail de teste**.
+### Teste manual de e-mail
+Acesse **Actions → Atualizar Dados das Loterias (ETL Incremental) → Run workflow**, marque a opção **Forçar envio de e-mail de teste** e execute o workflow.
+
+---
+
+## Evolução do Projeto
+
+* **v1:** Estrutura modular com `uv`, ETL incremental em Parquet via GitHub Actions, análise de frequências, gerador com `RandomForestClassifier`, simulador de bolão (Oficial CAIXA vs. Informal), CI com Ruff/Pytest e deploy no Streamlit Cloud.
+* **v2:** Filtros estatísticos dinâmicos, dezenas fixas/excluídas, perfis de aposta (*Equilibrado*, *Quentes*, *Atrasadas*), gráfico de quadrantes *Quentes × Frias*, Backtesting *Out-of-Time*, notificações por e-mail via SMTP, Dependabot, conferidor de jogos (manual e via planilha `.xlsx`/`.csv` com análise coletiva) e otimização de fluidez com `@st.fragment`.
+
+---
