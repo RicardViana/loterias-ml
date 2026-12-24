@@ -1,13 +1,13 @@
-name: CI — Lint e Testes
+name: CI (Lint, Testes e Segurança)
 
 on:
   push:
-    branches: ["main"]
+    branches: [main]
   pull_request:
-    branches: ["main"]
+    branches: [main]
 
 jobs:
-  qualidade:
+  qualidade-e-seguranca:
     runs-on: ubuntu-latest
 
     steps:
@@ -19,8 +19,11 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Instalar Python e dependências (prod + dev)
+      - name: Instalar dependências (incluindo dev)
         run: uv sync --frozen
 
-      - name: Rodar lint, formatação e testes
+      - name: Lint, formatação e testes unitários
         run: uv run --no-sync task check
+
+      - name: Auditoria de vulnerabilidades (pip-audit)
+        run: uv run --no-sync task security

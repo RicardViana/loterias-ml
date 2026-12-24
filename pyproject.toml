@@ -1,26 +1,27 @@
 [project]
 name = "loterias-ml"
-version = "1.0.0"
-description = "Análise estatística e gerador de jogos (Mega-Sena e Lotofácil) com ML, Parquet e Streamlit"
+version = "2.0.0"
+description = "Análise estatística, geração de jogos com Machine Learning, conferidores e backtesting para loterias da CAIXA."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "numpy>=2.0.0",
-    "openpyxl>=3.1.5",
-    "pandas>=2.2.0",
-    "plotly>=5.24.0",
-    "pyarrow>=18.0.0",
-    "requests>=2.32.0",
-    "scikit-learn>=1.5.0",
-    "streamlit>=1.40.0",
+    "numpy",
+    "openpyxl",
+    "pandas",
+    "plotly",
+    "pyarrow",
+    "requests",
+    "scikit-learn",
+    "streamlit",
 ]
 
 [dependency-groups]
 dev = [
-    "pre-commit>=4.0.0",
-    "pytest>=8.3.0",
-    "ruff>=0.8.0",
-    "taskipy>=1.14.0",
+    "pip-audit",
+    "pre-commit",
+    "pytest",
+    "ruff",
+    "taskipy",
 ]
 
 [tool.ruff]
@@ -28,16 +29,23 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP"]
+select = ["E", "F", "W", "I", "UP", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# Permite 'assert' nos testes unitários (pytest)
+"tests/*" = ["S101"]
+# Permite gerador pseudoaleatório padrão nos módulos de sorteio/simulação (não criptográfico)
+"loterias_ml/ml/*" = ["S311"]
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.taskipy.tasks]
-lint = "ruff format . && ruff check --fix . && ruff format ."
-test = "pytest -v"
-check = "ruff check . && ruff format --check . && pytest -v"
-etl = "python -m loterias_ml.etl.pipeline"
 app = "streamlit run app.py"
-export = "uv export --no-hashes --no-dev --no-emit-project --format requirements-txt -o requirements.txt"
+etl = "python -m loterias_ml.etl.pipeline"
+lint = "ruff check --fix . && ruff format ."
+test = "pytest"
+# Ignora temporariamente CVE sem correcao oficial no pillow (dependencia transitiva do streamlit)
+security = "pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940"
+check = "ruff check . && ruff format --check . && pytest"
