@@ -72,7 +72,7 @@ plotly==7.2.0
     # via loterias-ml
 protobuf==7.37.1
     # via streamlit
-pyarrow==26.0.1
+pyarrow==27.0.0
     # via
     #   loterias-ml
     #   streamlit
