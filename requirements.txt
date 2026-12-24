@@ -80,7 +80,7 @@ pydeck==0.9.4
     # via streamlit
 python-dateutil==4.0.0
     # via pandas
-python-multipart==0.0.35
+python-multipart==0.0.37
     # via streamlit
 referencing==0.37.0
     # via
