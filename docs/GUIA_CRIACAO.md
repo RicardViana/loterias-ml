@@ -1,108 +1,72 @@
-# Guia de Criação, Padronização e Deploy — Loterias ML
+# Guia Técnico de Arquitetura e Evolução — `loterias-ml`
 
-Documentação de referência com o passo a passo adotado para estruturar, padronizar, testar e publicar o projeto `loterias-ml`.
-
----
-
-## 1. Stack e Decisões Técnicas
-
-* **Python 3.12:** versão fixada via `.python-version` (`uv python pin 3.12`) para manter 100% de paridade entre máquina local, GitHub Actions e Streamlit Community Cloud.
-* **Gerenciamento de pacotes (`uv`):** substituição de `pip`/`venv` tradicionais, garantindo resolução rápida via `uv.lock` e exportação limpa para `requirements.txt`.
-* **Armazenamento (`Parquet`):** formato colunar leve e rápido para leitura no Streamlit em modo *Read-Only*, sem necessidade de banco externo.
-* **Qualidade de código:** `Ruff` (lint e formatação com limite de 100 colunas), `Pytest` para testes unitários, `Taskipy` para atalhos padronizados e `pre-commit` para validação antes de cada commit.
-* **Interface:** Streamlit em tema escuro com destaque verde esmeralda (`#22C55E`), `width="stretch"` (substituindo o depreciado `use_container_width`), eixo X categórico no Plotly (`type="category"`, `dtick=1`) e ícone `🍀` na aba.
+Este documento registra as decisões de arquitetura, o fluxo de dados, a modelagem de Machine Learning, os módulos de conferência e a esteira de automação do projeto **Loterias ML (v2)**.
 
 ---
 
-## 2. Setup do Ambiente Local (Windows)
+## 1. Visão Arquitetural
 
-Na raiz do projeto (`C:\Projetos\loterias-ml`):
+O projeto segue o princípio de **separação de responsabilidades** com modo **Read-Only** na camada de apresentação:
 
-```bat
-:: 1. Inicializar repositório Git
-git init
-
-:: 2. Fixar Python 3.12 (gera o arquivo .python-version)
-uv python pin 3.12
-
-:: 3. Criar .venv, exportar requirements.txt e instalar hooks do pre-commit
-scripts\setup_ambiente.bat
-
-:: 4. Confirmar versão do interpretador
-uv run python --version
-```
-
-No VS Code, selecione o interpretador em `Ctrl + Shift + P` → **Python: Select Interpreter** → `.venv\Scripts\python.exe`.
-
-> **Atenção no `.gitignore`:** mantenha `*.code-workspace` e `criar_estrutura.py` listados no `.gitignore` para evitar versionar arquivos locais do VS Code e scripts auxiliares temporários, mantendo `scripts/setup_ambiente.bat` versionado.
+1. **Camada de Ingestão (`loterias_ml/etl/`):** consome os resultados oficiais, atualiza incrementalmente os arquivos `.parquet` em `data/` e dispara alertas por e-mail.
+2. **Camada de Armazenamento (`loterias_ml/services/storage.py`):** centraliza leitura e escrita em Parquet (PyArrow), evitando chamadas externas durante o uso do dashboard.
+3. **Camada Analítica (`loterias_ml/analytics/`):** calcula frequências, atrasos, conferência de jogos individuais, leitura de planilhas (`.xlsx` / `.csv`) e diagnóstico estatístico coletivo.
+4. **Camada de Machine Learning (`loterias_ml/ml/`):** treina o `RandomForestClassifier`, aplica filtros estatísticos na geração de apostas e executa validação temporal (*Out-of-Time*).
+5. **Camada de Interface (`loterias_ml/ui/components.py` e `app.py`):** renderiza o aplicativo Streamlit de forma modular e reativa.
 
 ---
 
-## 3. Fluxo de Desenvolvimento e Qualidade
+## 2. Gerenciamento de Ambiente e Qualidade
 
-Atalhos definidos em `[tool.taskipy.tasks]` no `pyproject.toml`:
-
-```toml
-[tool.taskipy.tasks]
-lint = "ruff format . && ruff check --fix . && ruff format ."
-test = "pytest -v"
-check = "ruff check . && ruff format --check . && pytest -v"
-etl = "python -m loterias_ml.etl.pipeline"
-app = "streamlit run app.py"
-export = "uv export --no-hashes --no-dev --no-emit-project --format requirements-txt -o requirements.txt"
-```
-
-* A ordem `ruff format . && ruff check --fix . && ruff format .` no `task lint` garante que linhas longas (`E501`) sejam quebradas antes da checagem de lint.
-* Sempre que adicionar ou remover dependências no `pyproject.toml`, execute `scripts\setup_ambiente.bat` (ou `uv sync` + `uv run task export`) para manter o `requirements.txt` sincronizado com o `uv.lock`.
-
-### Validação antes de subir código
-
-```bat
-uv run task lint
-uv run task check
-uv run task etl
-uv run task app
-```
+* **Gerenciador de pacotes:** `uv` (`pyproject.toml` + `uv.lock`).
+* **Exportação para deploy:** um hook do `pre-commit` (`export-requirements`) executa `uv export --no-hashes --no-dev --no-emit-project --format requirements-txt -o requirements.txt` sempre que há mudança de dependências (como a adição do `openpyxl`), mantendo o Streamlit Cloud sincronizado automaticamente.
+* **Lint e Testes:** `ruff` (limite de 100 caracteres por linha) e `pytest` executados tanto localmente (`uv run task lint` / `uv run task check`) quanto no CI do GitHub.
 
 ---
 
-## 4. Automação no GitHub Actions
+## 3. ETL Incremental e Notificações
 
-O repositório utiliza dois workflows configurados com `actions/checkout@v6` e `astral-sh/setup-uv@v7` (compatíveis nativamente com Node.js 24):
-
-### 4.1 CI — Lint e Testes (`.github/workflows/ci.yml`)
-* Dispara em `push` e `pull_request` para a branch `main`.
-* Instala dependências completas (`uv sync --frozen`) e executa `uv run --no-sync task check`.
-
-### 4.2 ETL Incremental (`.github/workflows/atualizar_dados.yml`)
-* Dispara diariamente às **06:00 UTC (03:00 BRT)** via `cron: "0 6 * * *"` e também manualmente via `workflow_dispatch`.
-* Instala apenas dependências de produção (`uv sync --no-dev --frozen`) e executa `uv run --no-sync python -m loterias_ml.etl.pipeline` (a flag `--no-sync` evita que o `uv run` baixe pacotes de desenvolvimento).
-* Se houver concursos novos, faz commit e push automático de `data/*.parquet` com `github-actions[bot]`.
-
-### Permissão obrigatória no GitHub
-Para que o workflow de ETL consiga gravar os novos arquivos `.parquet` na `main`:
-1. Acesse **Settings → Actions → General → Workflow permissions**.
-2. Marque **Read and write permissions** e clique em **Save**.
+* **Workflow:** `.github/workflows/atualizar_dados.yml` roda diariamente às `06:00 UTC` (`cron: "0 6 * * *"`) e aceita disparo manual (`workflow_dispatch`).
+* **Commit condicional:** só realiza commit e push em `data/*.parquet` quando `git diff --staged` detecta novos concursos.
+* **Notificador (`loterias_ml/etl/notifier.py`):** envia e-mail via SMTP do Gmail (`smtp.gmail.com:465`) usando `EMAIL_USER`, `EMAIL_PASS` (Senha de App) e `EMAIL_TO` configurados nos *GitHub Secrets*.
+  * Dispara automaticamente em caso de novos concursos (`--status sucesso`), falha no pipeline (`--status erro`) ou quando a opção manual `testar_email` é marcada no `workflow_dispatch`.
+* **Manutenção de Actions:** `.github/dependabot.yml` verifica semanalmente (toda segunda-feira) atualizações nas GitHub Actions e abre PRs com prefixo `ci`.
 
 ---
 
-## 5. Deploy no Streamlit Community Cloud
+## 4. Machine Learning, Filtros e Backtesting
 
-1. Acesse [share.streamlit.io](https://share.streamlit.io) e clique em **Create app**.
-2. Informe o repositório `RicardViana/loterias-ml`, branch `main` e arquivo principal `app.py`.
-3. Antes de publicar, abra **Advanced settings** e selecione **Python version: `3.12`** *(o padrão atual da plataforma é 3.14, e a versão não pode ser alterada depois do deploy sem recriar o app)*.
-4. Deixe o campo **Secrets** em branco (o app é *Read-Only* e não utiliza credenciais).
-5. Clique em **Deploy**.
+### Modelo (`predictor.py`)
+* **Algoritmo:** `RandomForestClassifier(n_estimators=150, max_depth=6, class_weight="balanced")`.
+* **Janela dinâmica:** calculada proporcionalmente ao histórico da modalidade para equilibrar volume de treino e velocidade.
+* **Features por dezena:** frequência histórica total, frequência nos últimos 10 e 50 concursos e atraso atual (concursos sem sair).
 
-**URL de produção:** [https://loterias-ml.streamlit.app/](https://loterias-ml.streamlit.app/)
+### Geração Personalizada (`filters.py`)
+* Utiliza **amostragem ponderada** combinando o score do ML com o perfil selecionado (*Equilibrado*, *Foco nas Quentes* ou *Foco nas Atrasadas*).
+* Suporta dezenas **fixas** (obrigatórias em todos os jogos) e **excluídas**.
+* **Filtros estatísticos dinâmicos:** faixas padrão de pares/ímpares, soma total das dezenas, máximo de consecutivos e repetidas do concurso anterior (Lotofácil) são recalculadas conforme a quantidade de dezenas escolhida, com trava de segurança de tentativas para evitar loops infinitos em filtros muito restritivos.
+
+### Validação *Out-of-Time* (`backtest.py`)
+* Recua 30 concursos no histórico, treina exclusivamente com dados anteriores ao corte (evitando *data leakage*) e compara os acertos do Top-N previsto contra a média de 50 jogos aleatórios por concurso.
+* Demonstra empiricamente o comportamento estatístico de eventos aleatórios independentes frente a uma linha de base (*baseline*) calibrada.
 
 ---
 
-## 6. Sincronização Local Após Execuções do ETL na Nuvem
+## 5. Conferidor de Jogos e Leitor de Planilhas (`checker.py`)
 
-Como o GitHub Actions faz commits automáticos em `data/*.parquet` na branch `main`, sempre que for enviar alterações locais execute antes:
+### Conferência Individual
+* Confere as dezenas escolhidas contra qualquer concurso do histórico e varre toda a base para contar quantas vezes aquela combinação teria sido premiada.
+* Calcula uma **Nota de Equilíbrio (0 a 100)** avaliando paridade, soma, sequências, distribuição baixas/altas, repetidas (Lotofácil) e mescla de dezenas quentes/atrasadas, gerando dicas práticas.
 
-```bat
-git pull --rebase
-git push
-```
+### Conferência via Planilha (`.xlsx` / `.csv`)
+* **Leitura resiliente:** localiza automaticamente a linha de cabeçalho (mesmo com linhas ou colunas vazias no topo/esquerda), identifica a coluna de participante (`Nome`, `Participante`, etc.) e as colunas numeradas de dezenas (`1`, `2`, `3`...).
+* **Saneamento:** ignora linhas ainda não preenchidas, sinaliza jogos inválidos (dezenas repetidas no mesmo jogo, fora do volante ou quantidade fora do limite) e detecta **jogos duplicados** entre participantes.
+* **Análise Coletiva:** mede a cobertura percentual do volante, identifica concentração excessiva em dezenas específicas, calcula a nota média de equilíbrio do grupo e permite inspecionar cada jogo individualmente.
+
+---
+
+## 6. Performance e UX no Streamlit (`app.py` e `components.py`)
+
+* **Sidebar recolhida por padrão:** `initial_sidebar_state="collapsed"`, com **Configurações** (escolha da loteria) no topo e **Navegação** logo abaixo.
+* **Fragmentos (`@st.fragment`):** aplicados na Análise de Dezenas, Gerador de Jogos, Backtesting e Conferidores. Alterações em inputs (como quantidade de jogos, cotas do bolão ou sliders de filtro) reexecutam apenas o fragmento alterado, eliminando recarregamentos desnecessários da página inteira.
+* **Cache sem warnings de hashing:** `calcular_frequencias_cached(_df, cfg, len(df))` ignora o hash da coluna de listas do DataFrame (`_df`) e usa `cfg` + `len(df)` como chaves leves de invalidação.

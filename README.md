@@ -1,41 +1,33 @@
-# 🍀 Loterias ML — Mega-Sena & Lotofácil
+# 🍀 Loterias ML
 
-[![Abrir no Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://loterias-ml.streamlit.app/)
-[![CI — Lint e Testes](https://github.com/RicardViana/loterias-ml/actions/workflows/ci.yml/badge.svg)](https://github.com/RicardViana/loterias-ml/actions/workflows/ci.yml)
-[![ETL Incremental](https://github.com/RicardViana/loterias-ml/actions/workflows/atualizar_dados.yml/badge.svg)](https://github.com/RicardViana/loterias-ml/actions/workflows/atualizar_dados.yml)
-![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
-[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+Aplicação em Python e Streamlit para análise estatística, geração inteligente de jogos com Machine Learning, gestão de bolões, conferência (manual e via planilha) e validação temporal (*Backtesting Out-of-Time*) das principais loterias da Caixa (Mega-Sena, Lotofácil, Quina e Lotomania).
 
-Aplicação de análise estatística, geração de jogos com Machine Learning e cálculo de bolões para **Mega-Sena** e **Lotofácil**, construída com arquitetura *Read-Only* em **Parquet**, atualização diária automatizada via **GitHub Actions** e interface responsiva em **Streamlit**.
-
-**Acesse a aplicação em produção:** [https://loterias-ml.streamlit.app/](https://loterias-ml.streamlit.app/)
+> **Aviso importante:** sorteios de loteria são eventos aleatórios independentes. Este projeto tem finalidade educacional e de portfólio, com foco em Engenharia de Dados, Ciência de Dados, CI/CD e boas práticas de software.
 
 ---
 
 ## Principais Funcionalidades
 
-* **ETL Incremental em Parquet:** coleta automática dos concursos oficiais (carga Full inicial + carga Delta diária), gravação atômica em `data/*.parquet` e versionamento automático no repositório.
-* **Análise Estatística Interativa:** métricas do último concurso, ranking de frequências, cálculo de atraso atual por dezena e gráfico interativo em Plotly com eixo categórico ordenado.
-* **Gerador de Jogos com Machine Learning:** `RandomForestClassifier` treinado sobre uma janela dinâmica proporcional ao histórico de cada loteria, utilizando frequência total, janelas móveis (10 e 50 concursos) e atraso atual como *features*.
-* **Simulador de Bolão (Oficial CAIXA vs. Informal):** cálculo de valor total e valor por cota, validação automática das regras de recibo único da CAIXA e exportação dos jogos em `.txt`.
-* **Qualidade e Automação:** ambiente gerenciado com `uv` (Python 3.12 fixado em `.python-version`), linting/formatação com `Ruff`, hooks de `pre-commit`, testes unitários com `Pytest` e esteira de CI no GitHub Actions.
+### Análise e Gerador (ML)
+* **Resumo e Regras Oficiais:** tabela de valores, probabilidades, comparativo de estratégias e link oficial da CAIXA para cada modalidade.
+* **Análise das Dezenas:** ranking de frequência histórica e gráfico de quadrantes **Quentes × Frias** (*Frequência × Atraso Atual* com medianas).
+* **Gerador de Jogos (Random Forest):**
+  * Amostragem ponderada baseada em `RandomForestClassifier` (150 árvores, `max_depth=6`, `class_weight="balanced"`) com janela dinâmica de treino.
+  * **Perfis de aposta:** *Equilibrado (ML)*, *Foco nas Quentes* e *Foco nas Atrasadas*.
+  * **Filtros de equilíbrio estatístico:** pares/ímpares, faixa de soma, máximo de consecutivos e repetidas do concurso anterior (Lotofácil), recalculados automaticamente conforme a quantidade de dezenas.
+  * **Personalização:** dezenas fixas (obrigatórias) e excluídas.
+  * **Modo Bolão:** cálculo automático por cota/pessoa, verificação de compatibilidade com **Bolão Oficial CAIXA** vs. Informal e exportação em `.txt`.
+* **Validação do Modelo (*Backtesting Out-of-Time*):** avalia os últimos 30 concursos sem *data leakage*, comparando o Top-N previsto pelo modelo contra a média de 50 jogos aleatórios por sorteio.
 
-> **Aviso estatístico:** sorteios de loteria são eventos independentes e aleatórios. O modelo de Machine Learning tem finalidade educacional, analítica e exploratória, não garantindo prêmios nem alterando a probabilidade matemática real de cada concurso.
+### Conferidores de Jogos
+* **Conferir Jogos (Manual):** seleção de concurso e dezenas com resultado de premiação, desempenho em todo o histórico, nota de equilíbrio (0 a 100), score médio do ML e dicas estatísticas.
+* **Conferir Jogos (Planilha):** importação de arquivos `.xlsx` ou `.csv` com detecção automática de cabeçalho e colunas de dezenas, descarte de linhas em branco, alerta de erros e jogos duplicados, **análise coletiva do bolão** (cobertura do volante, concentração de dezenas e nota média) e inspeção individual.
 
----
-
-## Arquitetura
-
-```text
-API Loterias ──► GitHub Actions (Cron diário 03h BRT) ──► data/*.parquet
-                                                                │
-                                                                ▼
-Usuário (Web/Mobile) ◄── Streamlit Community Cloud (Read-Only) ◄┘
-```
-
-1. O workflow `.github/workflows/atualizar_dados.yml` executa o pipeline de ETL todos os dias às **03h00 (BRT)** (ou manualmente via *workflow_dispatch*).
-2. Se houver novos concursos, os arquivos `data/megasena.parquet` e `data/lotofacil.parquet` são atualizados e commitados automaticamente na branch `main`.
-3. O app no Streamlit consome apenas os arquivos Parquet locais do repositório, garantindo carregamento rápido e sem dependência da API externa durante o uso.
+### Automação, Performance e Qualidade
+* **Performance no Streamlit:** uso de `@st.fragment` nas seções interativas e cache otimizado (`@st.cache_data` e `@st.cache_resource`) para respostas instantâneas.
+* **ETL Incremental Diário:** pipeline via GitHub Actions que atualiza os arquivos Parquet em modo *Read-Only* para o app.
+* **Alertas por E-mail:** notificação automática via Gmail SMTP quando há novos concursos, falhas no ETL ou disparo manual de teste.
+* **Qualidade de Código:** `ruff` (lint e formatação), `pytest`, `pre-commit` (com exportação automática de `requirements.txt` via `uv`) e **Dependabot** para GitHub Actions.
 
 ---
 
@@ -44,64 +36,57 @@ Usuário (Web/Mobile) ◄── Streamlit Community Cloud (Read-Only) ◄┘
 ```text
 loterias-ml/
 ├── .github/
+│   ├── dependabot.yml              # Atualização automática de GitHub Actions
 │   └── workflows/
-│       ├── atualizar_dados.yml   # ETL incremental agendado (cron diário)
-│       └── ci.yml                # Lint, formatação e testes em push/PR
-├── .streamlit/
-│   └── config.toml               # Tema dark com destaque esmeralda (#22C55E)
-├── data/
-│   ├── lotofacil.parquet         # Base histórica da Lotofácil
-│   └── megasena.parquet          # Base histórica da Mega-Sena
+│       ├── atualizar_dados.yml     # ETL incremental diário + notificação por e-mail
+│       └── ci.yml                  # Pipeline de CI (lint e testes)
+├── data/                           # Históricos em formato Parquet
 ├── docs/
-│   └── GUIA_CRIACAO.md           # Guia completo de setup, padrões e deploy
+│   └── GUIA_CRIACAO.md             # Guia técnico de arquitetura e manutenção
 ├── loterias_ml/
-│   ├── analytics/                # Estatísticas de frequência e atraso
-│   ├── etl/                      # Pipeline de carga Full e Incremental
-│   ├── ml/                       # Feature engineering, treino e gerador
-│   ├── services/                 # Cliente HTTP e leitura/escrita Parquet
-│   ├── ui/                       # Componentes visuais Streamlit/Plotly
-│   └── config.py                 # Regras, faixas de preço e bolão CAIXA
-├── scripts/
-│   └── setup_ambiente.bat        # Script de sincronização no Windows
-├── tests/                        # Testes unitários (Pytest)
-├── .pre-commit-config.yaml       # Hooks locais de qualidade
-├── .python-version               # Versão fixada do Python (3.12)
-├── app.py                        # Ponto de entrada do Streamlit
-├── pyproject.toml                # Dependências, Ruff, Pytest e Taskipy
-└── requirements.txt              # Exportado via uv para o Streamlit Cloud
+│   ├── analytics/
+│   │   ├── checker.py              # Conferidor manual, leitor de planilhas e análise coletiva
+│   │   └── statistics.py           # Cálculo de frequências e atrasos
+│   ├── etl/
+│   │   ├── notifier.py             # Envio de alertas por e-mail (SMTP)
+│   │   └── pipeline.py             # ETL incremental (Full ou Delta)
+│   ├── ml/
+│   │   ├── backtest.py             # Backtesting Out-of-Time
+│   │   ├── filters.py              # Filtros estatísticos e geração personalizada
+│   │   └── predictor.py            # Modelo Random Forest e janela dinâmica
+│   ├── services/
+│   │   └── storage.py              # Leitura/escrita de arquivos Parquet
+│   ├── ui/
+│   │   └── components.py           # Componentes Streamlit com @st.fragment
+│   └── config.py                   # Configurações, faixas, preços e regras de bolão
+├── tests/                          # Testes unitários (pytest)
+├── app.py                          # Ponto de entrada da aplicação Streamlit
+├── pyproject.toml                  # Dependências, tarefas (taskipy) e regras do Ruff
+└── requirements.txt                # Gerado automaticamente via uv export (deploy)
 ```
 
 ---
 
-## Como Rodar Localmente
+## Como Executar Localmente
 
-### Pré-requisitos
-* [Git](https://git-scm.com/)
-* [uv](https://docs.astral.sh/uv/) instalado no `PATH`
+Pré-requisitos: **Python 3.12+** e **[uv](https://docs.astral.sh/uv/)**.
 
-### Passo a passo
+1. Clone o repositório e instale as dependências:
+   ```bash
+   git clone [https://github.com/RicardViana/loterias-ml.git](https://github.com/RicardViana/loterias-ml.git)
+   cd loterias-ml
+   uv sync
+   ```
 
-```bash
-# 1. Clonar o repositório
-git clone [https://github.com/RicardViana/loterias-ml.git](https://github.com/RicardViana/loterias-ml.git)
-cd loterias-ml
+2. (Opcional) Execute o ETL localmente para garantir os dados mais recentes:
+   ```bash
+   uv run python -m loterias_ml.etl.pipeline
+   ```
 
-# 2. Sincronizar ambiente virtual (Python 3.12), requirements.txt e pre-commit
-# No Windows:
-scripts\setup_ambiente.bat
-
-# Em Linux/macOS:
-uv sync
-uv run pre-commit install
-
-# 3. (Opcional) Atualizar a base de dados localmente
-uv run task etl
-
-# 4. Executar o aplicativo
-uv run task app
-```
-
-O app ficará disponível em `http://localhost:8501`.
+3. Inicie a aplicação:
+   ```bash
+   uv run task app
+   ```
 
 ---
 
@@ -110,14 +95,21 @@ O app ficará disponível em `http://localhost:8501`.
 | Comando | Descrição |
 | :--- | :--- |
 | `uv run task app` | Inicia o dashboard Streamlit localmente |
-| `uv run task etl` | Executa o ETL (Full se não houver Parquet, Incremental se já existir) |
-| `uv run task lint` | Formata e corrige problemas de lint com Ruff |
-| `uv run task test` | Executa a suíte de testes unitários com Pytest |
-| `uv run task check` | Roda validação completa de CI (Ruff check + format check + Pytest) |
-| `uv run task export` | Regera o `requirements.txt` de produção a partir do `uv.lock` |
+| `uv run task lint` | Executa formatação e verificação com `ruff` |
+| `uv run task check` | Executa a suíte de testes unitários (`pytest`) |
+| `uv run python -m loterias_ml.etl.pipeline` | Roda o ETL incremental manualmente |
+| `uv run python -m loterias_ml.etl.notifier --status sucesso` | Testa o envio de notificação por e-mail |
 
 ---
 
-## Documentação Técnica
+## Configuração dos Alertas no GitHub Actions
 
-Para detalhes sobre a criação do ambiente, decisões de arquitetura, configuração do GitHub Actions e deploy no Streamlit Community Cloud, consulte [`docs/GUIA_CRIACAO.md`](docs/GUIA_CRIACAO.md).
+Em **Settings → Secrets and variables → Actions**, cadastre os 3 *Repository secrets*:
+
+| Secret | Valor |
+| :--- | :--- |
+| `EMAIL_USER` | Endereço do Gmail remetente |
+| `EMAIL_PASS` | Senha de app de 16 caracteres do Google (sem espaços) |
+| `EMAIL_TO` | E-mail destinatário das notificações |
+
+Para testar sem aguardar um novo sorteio, acesse **Actions → Atualizar Dados das Loterias (ETL Incremental) → Run workflow** e marque **Forçar envio de e-mail de teste**.
