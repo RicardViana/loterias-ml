@@ -11,7 +11,7 @@
 
 Aplicação completa em **Python** e **Streamlit** para análise estatística, geração personalizada de apostas com **Machine Learning**, gestão de bolões, conferência de jogos (manual e via planilha) e validação temporal (*Backtesting Out-of-Time*) das principais loterias da CAIXA (**Mega-Sena, Lotofácil, Quina e Lotomania**).
 
-> **Aviso importante:** sorteios de loteria são eventos aleatórios independentes. Este projeto tem caráter educacional e de portfólio, focado em Engenharia de Dados, Ciência de Dados, Automação (CI/CD), Qualidade de Software e Boas Práticas em Python.
+> **Aviso importante:** sorteios de loteria são eventos aleatórios independentes. Este projeto tem caráter educacional e de portfólio, focado em Engenharia de Dados, Ciência de Dados, Automação (CI/CD), Segurança (DevSecOps) e Boas Práticas em Python.
 
 ---
 
@@ -41,11 +41,14 @@ Aplicação completa em **Python** e **Streamlit** para análise estatística, g
   * Valida erros de preenchimento (dezenas repetidas no mesmo jogo, fora do volante ou fora da faixa permitida) e detecta **jogos duplicados** entre participantes.
   * Gera **Análise Coletiva do Bolão** (cobertura percentual do volante, dezenas mais concentradas, nota média de equilíbrio e dicas para o grupo) e permite inspecionar cada jogo individualmente.
 
-### 3. Performance, Automação e Qualidade
+### 3. Performance, Automação e Segurança (DevSecOps)
 * **Interface Fluida:** uso de `@st.fragment` nos blocos interativos e cache otimizado (`@st.cache_data` e `@st.cache_resource`), evitando recarregamentos completos ao digitar parâmetros.
 * **Arquitetura *Read-Only*:** o dashboard lê diretamente arquivos `.parquet` versionados, sem depender da disponibilidade da API da CAIXA em tempo real.
-* **ETL Incremental Diário + Alertas:** GitHub Actions atualiza os dados automaticamente todos os dias e envia notificações por e-mail (Gmail SMTP) quando há novos concursos, falhas no pipeline ou teste manual.
-* **Governança de Código:** `ruff` (lint + formatação), `pytest`, `pre-commit` (com exportação automática de `requirements.txt` via `uv`) e **Dependabot** para GitHub Actions.
+* **ETL Incremental Diário + Alertas Inteligentes:** GitHub Actions atualiza os dados automaticamente todos os dias e envia notificações por e-mail (Gmail SMTP) separando claramente os **novos concursos salvos** do **resumo dos últimos resultados**, além de alertas imediatos em caso de falha.
+* **Esteira de Segurança em 3 Camadas:**
+  * **Código (SAST):** regras de segurança `S` (`flake8-bandit`) integradas ao **Ruff**.
+  * **Dependências (SCA):** auditoria de vulnerabilidades (CVEs) com **`pip-audit`** no CI e monitoramento semanal via **Dependabot** (`uv` e `github-actions`).
+  * **Segredos (Secrets):** bloqueio preventivo de senhas e tokens no commit com **Gitleaks** via `pre-commit`.
 
 ---
 
@@ -58,7 +61,8 @@ Aplicação completa em **Python** e **Streamlit** para análise estatística, g
 | **Dados & Planilhas** | Pandas, PyArrow (Parquet), OpenPyXL (`.xlsx`) |
 | **Machine Learning** | Scikit-learn (`RandomForestClassifier`), NumPy |
 | **Qualidade & Automação** | Ruff, Pytest, Taskipy, Pre-commit, GitHub Actions, Dependabot |
-| **Notificações** | SMTP SSL (Gmail App Password) via GitHub Secrets |
+| **Segurança (DevSecOps)** | Ruff (`S` / Bandit), `pip-audit`, Gitleaks, GitHub Secrets |
+| **Notificações** | SMTP SSL (Gmail App Password) |
 
 ---
 
@@ -67,10 +71,10 @@ Aplicação completa em **Python** e **Streamlit** para análise estatística, g
 ```text
 loterias-ml/
 ├── .github/
-│   ├── dependabot.yml              # Atualização semanal automática de GitHub Actions
+│   ├── dependabot.yml              # Atualização semanal de GitHub Actions e pacotes Python (uv)
 │   └── workflows/
 │       ├── atualizar_dados.yml     # ETL incremental diário + alertas por e-mail
-│       └── ci.yml                  # Pipeline de CI (Ruff + Pytest)
+│       └── ci.yml                  # Pipeline de CI (Ruff + Pytest + pip-audit)
 ├── data/                           # Históricos em formato Parquet (Read-Only no app)
 │   ├── lotofacil.parquet
 │   ├── lotomania.parquet
@@ -83,7 +87,7 @@ loterias-ml/
 │   │   ├── checker.py              # Conferidor manual, leitor de planilhas e análise coletiva
 │   │   └── statistics.py           # Cálculo de frequências e atrasos
 │   ├── etl/
-│   │   ├── notifier.py             # Notificações por e-mail (sucesso/erro)
+│   │   ├── notifier.py             # Notificações por e-mail (novos concursos vs. últimos resultados)
 │   │   └── pipeline.py             # ETL incremental (carga Full ou Delta)
 │   ├── ml/
 │   │   ├── backtest.py             # Backtesting Out-of-Time (ML vs. Aleatório)
@@ -94,15 +98,18 @@ loterias-ml/
 │   ├── ui/
 │   │   └── components.py           # Componentes Streamlit organizados em fragmentos
 │   └── config.py                   # Regras, preços, probabilidades e validação de bolão
-├── tests/                          # Suíte de testes unitários (Pytest)
-│   ├── test_backtest.py
+├── tests/                          # Suíte de testes unitários (22 testes via Pytest)
+│   ├── test_api_client.py
+│   ├── test_backtest_notifier.py
 │   ├── test_checker.py
 │   ├── test_config.py
-│   ├── test_filters.py
-│   └── ...
-├── .pre-commit-config.yaml         # Hooks de qualidade e export de requirements.txt
+│   ├── test_etl.py
+│   ├── test_predictor.py
+│   ├── test_statistics.py
+│   └── test_storage.py
+├── .pre-commit-config.yaml         # Hooks: Ruff, Gitleaks, Pytest e export de requirements.txt
 ├── app.py                          # Ponto de entrada da aplicação Streamlit
-├── pyproject.toml                  # Dependências, configurações do Ruff e tarefas Taskipy
+├── pyproject.toml                  # Dependências, Ruff (com regras S) e tarefas Taskipy
 ├── requirements.txt                # Gerado automaticamente pelo uv para deploy
 └── uv.lock                         # Lockfile determinístico das dependências
 ```
@@ -131,7 +138,7 @@ loterias-ml/
 
 3. **(Opcional) Execute o ETL localmente para atualizar os Parquets:**
    ```bash
-   uv run python -m loterias_ml.etl.pipeline
+   uv run task etl
    ```
 
 4. **Inicie o dashboard:**
@@ -146,10 +153,11 @@ loterias-ml/
 | Comando | Ação |
 | :--- | :--- |
 | `uv run task app` | Sobe o app Streamlit localmente |
-| `uv run task lint` | Formata e valida o código com `ruff` |
-| `uv run task check` | Executa todos os testes unitários com `pytest` |
-| `uv run python -m loterias_ml.etl.pipeline` | Roda o ETL incremental (Full ou Delta) |
-| `uv run python -m loterias_ml.etl.notifier --status sucesso` | Testa o envio de notificação por e-mail localmente |
+| `uv run task etl` | Roda o ETL incremental (Full ou Delta) |
+| `uv run task lint` | Corrige e formata o código com `ruff` (incluindo regras de segurança `S`) |
+| `uv run task test` | Executa a suíte de testes unitários (`pytest`) |
+| `uv run task check` | Valida lint, formatação e todos os testes unitários |
+| `uv run task security` | Audita vulnerabilidades (CVEs) nas dependências via `pip-audit` |
 
 ---
 
@@ -164,12 +172,15 @@ Em **Settings → Secrets and variables → Actions**, cadastre:
 | `EMAIL_PASS` | Senha de app de 16 caracteres do Google (sem espaços) |
 | `EMAIL_TO` | E-mail que receberá os avisos do ETL |
 
-### Teste manual de e-mail
-Acesse **Actions → Atualizar Dados das Loterias (ETL Incremental) → Run workflow**, marque a opção **Forçar envio de e-mail de teste** e execute o workflow.
+### Comportamento das notificações
+* **Execução diária (cron) com novos concursos:** envia e-mail destacando no assunto e no topo apenas as loterias atualizadas, seguido pelo resumo geral dos últimos resultados e links do app e do log.
+* **Execução diária sem novos concursos:** silencioso (evita ruído na caixa de entrada).
+* **Falha no pipeline:** envia alerta imediato com o link direto para o log da execução no GitHub Actions.
+* **Teste manual:** acesse **Actions → Atualizar Dados das Loterias (ETL Incremental) → Run workflow** e marque **Forçar envio de e-mail de teste**.
 
 ---
 
 ## Evolução do Projeto
 
 * **v1:** Estrutura modular com `uv`, ETL incremental em Parquet via GitHub Actions, análise de frequências, gerador com `RandomForestClassifier`, simulador de bolão (Oficial CAIXA vs. Informal), CI com Ruff/Pytest e deploy no Streamlit Cloud.
-* **v2:** Filtros estatísticos dinâmicos, dezenas fixas/excluídas, perfis de aposta (*Equilibrado*, *Quentes*, *Atrasadas*), gráfico de quadrantes *Quentes × Frias*, Backtesting *Out-of-Time*, notificações por e-mail via SMTP, Dependabot, conferidor de jogos (manual e via planilha `.xlsx`/`.csv` com análise coletiva) e otimização de fluidez com `@st.fragment`.
+* **v2:** Filtros estatísticos dinâmicos, dezenas fixas/excluídas, perfis de aposta (*Equilibrado*, *Quentes*, *Atrasadas*), gráfico de quadrantes *Quentes × Frias*, Backtesting *Out-of-Time*, notificações por e-mail segmentando concursos novos vs. resumo geral, conferidor de jogos (manual e via planilha `.xlsx`/`.csv` com análise coletiva), otimização de fluidez com `@st.fragment` e esteira de segurança DevSecOps (`Ruff S`, `pip-audit`, `gitleaks` e Dependabot para `uv` e `github-actions`).

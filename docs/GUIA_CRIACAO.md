@@ -1,6 +1,6 @@
 # Guia Técnico de Arquitetura, Criação e Manutenção — `loterias-ml`
 
-Este guia documenta todas as decisões técnicas, a organização modular, os pipelines de dados e ML, os conferidores de jogos e a esteira de automação necessários para entender, reproduzir ou evoluir o projeto **Loterias ML (v2)**.
+Este guia documenta todas as decisões técnicas, a organização modular, os pipelines de dados e ML, os conferidores de jogos, a esteira de automação e a camada de segurança (DevSecOps) do projeto **Loterias ML (v2)**.
 
 ---
 
@@ -10,6 +10,7 @@ Este guia documenta todas as decisões técnicas, a organização modular, os pi
 2. **Modo *Read-Only* no Dashboard:** o aplicativo nunca consulta APIs externas durante a navegação do usuário. Os resultados ficam armazenados em `data/*.parquet` (compactação colunar via PyArrow), garantindo carregamento rápido e imunidade a instabilidades externas.
 3. **Reprodutibilidade com `uv`:** todo o ambiente é travado em `uv.lock`, enquanto o `requirements.txt` (exigido pelo Streamlit Community Cloud) é regenerado automaticamente via `pre-commit` usando `uv export`.
 4. **Rigor estatístico transparente:** o projeto deixa explícito que sorteios são eventos aleatórios independentes e inclui validação *Out-of-Time* (OOT) contra *baseline* aleatório para demonstrar cientificamente o comportamento do modelo.
+5. **Segurança desde o commit (DevSecOps):** análise estática de código, auditoria de vulnerabilidades de terceiros e detecção de segredos integradas ao fluxo local (`pre-commit`) e ao CI.
 
 ---
 
@@ -23,32 +24,38 @@ cd loterias-ml
 # Dependências de produção
 uv add streamlit pandas pyarrow plotly scikit-learn numpy requests openpyxl
 
-# Dependências de desenvolvimento
-uv add --dev pytest ruff taskipy pre-commit
+# Dependências de desenvolvimento e segurança
+uv add --dev pytest ruff taskipy pre-commit pip-audit
 ```
 
 ### Convenções configuradas no `pyproject.toml`
-* **Ruff:** limite de `line-length = 100`, verificação de imports (`I`), erros de estilo (`E`, `F`, `W`) e modernização (`UP`).
+* **Ruff:** limite de `line-length = 100`, verificação de estilo (`E`, `F`, `W`), imports (`I`), modernização (`UP`) e segurança (`S` / `flake8-bandit`).
+  * Exceções pontuais (`per-file-ignores`): `S101` liberado em `tests/*` (uso de `assert` no `pytest`) e `S311` liberado em `loterias_ml/ml/*` (geração pseudoaleatória de apostas, sem uso criptográfico).
 * **Taskipy:** atalhos padronizados para o dia a dia:
   * `uv run task app` → `streamlit run app.py`
-  * `uv run task lint` → `ruff format . && ruff check .`
-  * `uv run task check` → `pytest -q`
+  * `uv run task etl` → `python -m loterias_ml.etl.pipeline`
+  * `uv run task lint` → `ruff check --fix . && ruff format .`
+  * `uv run task test` → `pytest`
+  * `uv run task security` → `pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940`
+  * `uv run task check` → `ruff check . && ruff format --check . && pytest`
 
 ---
 
-## 3. Qualidade de Código e `pre-commit`
+## 3. Qualidade de Código, Segurança e `pre-commit`
 
-O arquivo `.pre-commit-config.yaml` executa quatro verificações automáticas antes de cada `git commit`:
+### 3.1 Camadas de Segurança (DevSecOps)
+1. **SAST (Análise Estática de Código):** regras `S` do **Ruff** verificam padrões inseguros no código Python (senhas *hardcoded*, `eval`, SSL inseguro, chamadas sem `timeout`, etc.).
+2. **SCA (Análise de Dependências):** **`pip-audit`** consulta a base oficial de CVEs (PyPI / OSV) contra o `requirements.txt`. Quando um CVE afeta uma dependência transitiva ainda sem correção publicada (como `CVE-2026-137940` no `pillow` trazido pelo `streamlit`), aplica-se `--ignore-vuln` pontual e documentado para não travar o CI enquanto todas as demais vulnerabilidades seguem bloqueadas.
+3. **Detecção de Segredos:** **Gitleaks** inspeciona os arquivos no `pre-commit` para impedir o vazamento acidental de senhas (`EMAIL_PASS`), chaves ou tokens no histórico do Git.
 
-1. **`ruff`:** bloqueia erros de lint.
-2. **`ruff-format`:** garante formatação uniforme em todo o repositório.
-3. **`pytest`:** executa a suíte de testes unitários.
-4. **`export-requirements`:** executa:
-   ```bash
-   uv export --no-hashes --no-dev --no-emit-project --format requirements-txt -o requirements.txt
-   ```
+### 3.2 Hooks do `.pre-commit-config.yaml`
+Executados automaticamente antes de cada `git commit`:
+1. **`ruff`** (`--fix`) e **`ruff-format`**: estilo, imports e regras de segurança `S`.
+2. **`gitleaks`**: bloqueio de segredos (*Detect hardcoded secrets*).
+3. **`pytest`**: execução completa dos testes unitários.
+4. **`export-requirements`**: executa `uv export --no-hashes --no-dev --no-emit-project --format requirements-txt -o requirements.txt` sempre que `pyproject.toml` ou `uv.lock` mudam.
 
-> **Comportamento esperado:** sempre que uma nova biblioteca é instalada com `uv add` (ex.: `openpyxl`), o hook `export-requirements` atualiza o `requirements.txt` e pausa o commit para que o arquivo atualizado seja incluído com `git add requirements.txt` antes de repetir o `git commit`.
+> **Comportamento esperado:** sempre que uma nova biblioteca é instalada com `uv add`, o hook `export-requirements` atualiza o `requirements.txt` e pausa o commit para que o arquivo atualizado seja incluído com `git add requirements.txt` antes de repetir o `git commit`.
 
 ---
 
@@ -59,7 +66,7 @@ O arquivo `.pre-commit-config.yaml` executa quatro verificações automáticas a
 | `config.py` | Define `LoteriaConfig`, faixas de dezenas, tabela oficial de preços/probabilidades, regras de bolão CAIXA (`avaliar_bolao_caixa`) e formatação BRL. |
 | `services/storage.py` | Centraliza leitura e gravação dos arquivos `data/<slug>.parquet`. |
 | `etl/pipeline.py` | Executa carga *Full* (se o Parquet não existir) ou *Delta* (apenas concursos novos), validando integridade e ordenação por número do concurso. |
-| `etl/notifier.py` | Monta e envia e-mails via `smtplib.SMTP_SSL` (`smtp.gmail.com:465`) com o resumo dos concursos atualizados ou detalhes de erro. |
+| `etl/notifier.py` | Monta (`montar_email`) e envia (`enviar_email`) notificações via `smtplib.SMTP_SSL` (`smtp.gmail.com:465`), diferenciando concursos recém-adicionados dos últimos resultados gerais. |
 | `analytics/statistics.py` | Calcula contagem histórica, frequência percentual e atraso atual (concursos desde a última aparição) de cada dezena. |
 | `analytics/checker.py` | Implementa conferência individual, histórico de premiações, Nota de Equilíbrio (0–100), dicas estatísticas, leitura de planilhas `.xlsx`/`.csv` e análise coletiva. |
 | `ml/predictor.py` | Calcula janela dinâmica de treino, gera features temporais por dezena e treina o `RandomForestClassifier`. |
@@ -86,45 +93,33 @@ O arquivo `.pre-commit-config.yaml` executa quatro verificações automáticas a
   * *Equilibrado (ML):* 100% score do Random Forest.
   * *Foco nas Quentes:* mistura score do ML com frequência histórica.
   * *Foco nas Atrasadas:* mistura score do ML com atraso atual.
-* **Amostragem ponderada:** o gerador sorteia combinações dando maior probabilidade às dezenas com peso mais alto, respeitando dezenas **fixas** (incluídas em todos os jogos) e **excluídas**.
-* **Filtros estatísticos dinâmicos:** quando ativados, ajustam-se automaticamente à loteria e à quantidade de dezenas escolhida:
-  * **Pares/Ímpares:** faixa central esperada;
-  * **Soma das dezenas:** intervalo em torno da soma média teórica;
-  * **Consecutivos:** limita sequências longas;
-  * **Repetidas do último concurso:** ativado automaticamente na Lotofácil (faixa padrão de 8 a 10).
-* **Trava de segurança:** cada jogo tem limite de tentativas (ex.: 1.500 iterações) para evitar travamento caso o usuário combine dezenas fixas com filtros muito restritivos.
+* **Amostragem ponderada:** sorteia combinações dando maior probabilidade às dezenas com peso mais alto, respeitando dezenas **fixas** e **excluídas**.
+* **Filtros estatísticos dinâmicos:** ajustam-se automaticamente à loteria e à quantidade de dezenas escolhida (pares/ímpares, faixa de soma, máximo de consecutivos e repetidas do concurso anterior na Lotofácil), com trava de segurança de tentativas para evitar loops infinitos em filtros muito restritivos.
 
 ### 5.3 Validação *Out-of-Time* (`ml/backtest.py`)
-* Separa os últimos 30 concursos como conjunto de teste.
-* Treina o modelo exclusivamente com concursos anteriores ao corte (zero *data leakage*).
+* Separa os últimos 30 concursos como conjunto de teste e treina exclusivamente com concursos anteriores ao corte (zero *data leakage*).
 * Compara os acertos do Top-N previsto contra a média de 50 jogos aleatórios por concurso (na Mega-Sena simples, a expectativa matemática é $6 \times \frac{6}{60} = 0,60$).
-* Oscilações positivas ou negativas em janelas curtas (30 concursos) representam variância amostral esperada; em janelas maiores, a média tende à linha aleatória.
 
 ---
 
 ## 6. Conferidores de Jogos (`analytics/checker.py`)
 
 ### Conferência Individual
-* Confere as dezenas escolhidas no concurso selecionado e percorre todo o histórico para listar quantas vezes aquela combinação já teria sido premiada.
-* Calcula a **Nota de Equilíbrio (0 a 100)** penalizando desequilíbrio severo de pares/ímpares, soma fora da faixa central, sequências longas, concentração em apenas uma metade do volante e (na Lotofácil) repetidas fora da faixa de 8 a 10.
-* Cruza as dezenas com `freq_df` (contagem de quentes/atrasadas) e `probs_df` (score médio do ML).
+* Confere as dezenas escolhidas no concurso selecionado e percorre todo o histórico para contar quantas vezes aquela combinação já teria sido premiada.
+* Calcula a **Nota de Equilíbrio (0 a 100)** avaliando paridade, soma, sequências, distribuição baixas/altas e repetidas (Lotofácil), cruzando com `freq_df` e `probs_df`.
 
 ### Conferência via Planilha (`.xlsx` / `.csv`)
-* **Detecção de cabeçalho:** percorre as linhas iniciais procurando por `"nome"` ou sequência numérica `"1", "2", "3"` — permitindo planilhas com linhas ou colunas em branco nas bordas.
-* **Identificação de colunas:** reconhece colunas de participante (`Nome`, `Participante`, `Apostador`, `Jogo`, `Jogador`) e colunas de dezenas numeradas (`1`, `2`, ..., `1.0`, `dezena_1`, etc.).
-* **Saneamento e integridade:**
-  * Ignora linhas sem dezenas preenchidas (informando quantas foram ignoradas);
-  * Separa jogos inválidos (repetição interna, número fora do volante ou quantidade fora do permitido);
-  * Detecta **jogos duplicados** entre participantes comparando tuplas ordenadas das dezenas.
+* **Detecção de cabeçalho:** localiza automaticamente a linha de cabeçalho procurando por `"nome"` ou sequência numérica `"1", "2", "3"` — suportando planilhas com linhas ou colunas em branco nas bordas.
+* **Saneamento e integridade:** ignora linhas sem dezenas preenchidas, separa jogos inválidos (repetição interna, número fora do volante ou quantidade fora do limite) e detecta **jogos duplicados** entre participantes.
 * **Análise Coletiva:** calcula cobertura percentual do volante, dezenas mais concentradas no grupo, nota média de equilíbrio e alertas acionáveis antes do registro na lotérica.
 
 ---
 
 ## 7. Performance e UX no Streamlit (`app.py` e `ui/components.py`)
 
-* **Sidebar recolhida por padrão:** `st.set_page_config(..., initial_sidebar_state="collapsed")` prioriza a área útil dos gráficos e tabelas. Na sidebar, **Configurações** (loteria) fica no topo e **Navegação** logo abaixo.
+* **Sidebar recolhida por padrão:** `st.set_page_config(..., initial_sidebar_state="collapsed")`, com **Configurações** (loteria) no topo e **Navegação** logo abaixo.
 * **Isolamento com `@st.fragment`:** aplicado em `render_secao_frequencias`, `render_secao_ml`, `render_secao_backtest`, `render_pagina_conferidor` e `render_pagina_conferidor_planilha`. Alterar números, cotas ou filtros reexecuta somente aquele fragmento, tornando o cálculo de resumo instantâneo.
-* **Cache sem avisos de hashing:** como a coluna `dezenas` do DataFrame armazena listas Python (que não são *hashable* pelo padrão do Streamlit), a função de frequência utiliza `_df` (ignorado no hash) combinado com chaves leves:
+* **Cache sem warnings de hashing:** a coluna `dezenas` guarda listas Python (não *hashable* pelo padrão do Streamlit), por isso `calcular_frequencias_cached` usa `_df` combinado com chaves leves (`cfg` e `len(df)`):
   ```python
   @st.cache_data(ttl=3600)
   def calcular_frequencias_cached(_df, cfg: LoteriaConfig, total_concursos: int):
@@ -138,16 +133,18 @@ O arquivo `.pre-commit-config.yaml` executa quatro verificações automáticas a
 ## 8. CI/CD, ETL Automático, Alertas e Dependabot
 
 ### 8.1 Pipeline de CI (`.github/workflows/ci.yml`)
-Disparado em `push` e `pull_request` na `main`: instala o ambiente com `uv sync --frozen` e valida `ruff` + `pytest`.
+Disparado em `push` e `pull_request` na `main`:
+1. `uv sync --frozen`
+2. `uv run --no-sync task check` (Ruff com regras `S`, formatação e Pytest)
+3. `uv run --no-sync task security` (auditoria de CVEs com `pip-audit`)
 
 ### 8.2 ETL Incremental e E-mail (`.github/workflows/atualizar_dados.yml`)
 * **Agenda:** `cron: "0 6 * * *"` (03h00 no horário de Brasília) + `workflow_dispatch` com input booleano `testar_email`.
 * **Fluxo:**
-  1. `uv sync --no-dev --frozen`
-  2. `uv run --no-sync python -m loterias_ml.etl.pipeline`
-  3. Verifica `git diff --staged --quiet` em `data/*.parquet`; só faz commit/push se houver concursos novos (`atualizado=true`).
-  4. Dispara `notifier.py --status sucesso` se `atualizado == 'true'` ou `inputs.testar_email == true`.
-  5. Dispara `notifier.py --status erro` em caso de `if: failure()`.
+  1. Executa `loterias_ml.etl.pipeline`.
+  2. Verifica `git diff --staged --quiet` em `data/*.parquet`; quando há novidades, captura a lista exata de arquivos alterados (`git diff --staged --name-only`) em `steps.commit.outputs.arquivos`, faz commit e push.
+  3. Dispara `notifier.py --status sucesso --atualizadas "<arquivos>"` se `atualizado == 'true'` ou `inputs.testar_email == true`, separando os concursos novos do resumo geral dos últimos resultados (e destacando as loterias atualizadas no assunto).
+  4. Dispara `notifier.py --status erro` em caso de `if: failure()`, com fallback automático para a URL `/actions` em execuções locais.
 
 ### 8.3 Configuração do Gmail (App Password + GitHub Secrets)
 1. Ativar **Verificação em duas etapas** na conta Google.
@@ -155,36 +152,25 @@ Disparado em `push` e `pull_request` na `main`: instala o ambiente com `uv sync 
 3. Em **GitHub → Settings → Secrets and variables → Actions**, criar os 3 *Repository secrets*: `EMAIL_USER`, `EMAIL_PASS` e `EMAIL_TO`.
 
 ### 8.4 Dependabot (`.github/dependabot.yml`)
-Deve ficar na raiz de `.github/` (e **não** dentro de `.github/workflows/`):
-```yaml
-version: 2
-updates:
-  - package-ecosystem: "github-actions"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    commit-message:
-      prefix: "ci"
-    labels:
-      - "dependencies"
-      - "github-actions"
-```
+Monitora semanalmente (toda segunda-feira) tanto `github-actions` (prefixo `ci`) quanto `uv` (prefixo `deps`), abrindo PRs automáticos para manter workflows e pacotes Python atualizados.
 
 ---
 
 ## 9. Testes Unitários (`tests/`)
 
-A suíte em `tests/` cobre:
+A suíte conta com **22 testes unitários** cobrindo:
+* Cliente da API e tratamento de respostas (`test_api_client.py`);
 * Regras de negócio, faixas de preço e avaliação de Bolão Oficial CAIXA (`test_config.py`);
-* Filtros estatísticos, limites de soma, sequências e geração com fixas/excluídas (`test_filters.py`);
-* Validação temporal *Out-of-Time* (`test_backtest.py`);
+* Pipeline ETL e persistência em Parquet (`test_etl.py`, `test_storage.py`);
+* Cálculo de frequências e atrasos (`test_statistics.py`);
+* Modelo Random Forest, filtros e janela dinâmica (`test_predictor.py`);
+* Backtesting *Out-of-Time* e montagem/envio de e-mails do notificador (`test_backtest_notifier.py`);
 * Conferência manual, leitura de planilhas `.xlsx` com linhas vazias, detecção de duplicados e análise coletiva (`test_checker.py`).
 
 Execução local:
 ```bash
-uv run task lint
 uv run task check
+uv run task security
 ```
 
 ---
@@ -193,8 +179,8 @@ uv run task check
 
 ### Deploy no Streamlit Community Cloud
 1. Conectar o repositório `RicardViana/loterias-ml`, branch `main`, arquivo principal `app.py`.
-2. O Streamlit Cloud lê automaticamente o `requirements.txt` mantido atualizado pelo hook do `pre-commit`.
-3. A cada commit automático do ETL na `main`, os novos resultados em `data/*.parquet` já ficam disponíveis no aplicativo em produção.
+2. URL em produção: `https://loterias-ml.streamlit.app/`.
+3. O Streamlit Cloud lê automaticamente o `requirements.txt` mantido sincronizado pelo `pre-commit`, e cada commit diário do ETL na `main` atualiza os Parquets em produção.
 
 ### Boas práticas ao fazer `push`
 Como o `github-actions[bot]` realiza commits diários na branch `main` sempre que há novos sorteios, o histórico remoto frequentemente estará à frente do local. Antes de qualquer `git push`, sincronize com *rebase*:
