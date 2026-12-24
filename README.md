@@ -1,11 +1,13 @@
 # 🍀 Loterias ML
 
 ![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
-![Streamlit](https://img.shields.io/badge/Streamlit-App-FF4B4B?logo=streamlit&logoColor=white)
+[![Streamlit App](https://img.shields.io/badge/Streamlit-Acessar%20App-FF4B4B?logo=streamlit&logoColor=white)](https://loterias-ml.streamlit.app/)
 ![uv](https://img.shields.io/badge/Package%20Manager-uv-DE5FE9?logo=astral&logoColor=white)
 ![Ruff](https://img.shields.io/badge/Code%20Style-Ruff-D7FF64?logo=ruff&logoColor=black)
 ![CI](https://github.com/RicardViana/loterias-ml/actions/workflows/ci.yml/badge.svg)
 ![ETL](https://github.com/RicardViana/loterias-ml/actions/workflows/atualizar_dados.yml/badge.svg)
+
+**🔗 Acesse a aplicação online:** [https://loterias-ml.streamlit.app/](https://loterias-ml.streamlit.app/)
 
 Aplicação completa em **Python** e **Streamlit** para análise estatística, geração personalizada de apostas com **Machine Learning**, gestão de bolões, conferência de jogos (manual e via planilha) e validação temporal (*Backtesting Out-of-Time*) das principais loterias da CAIXA (**Mega-Sena, Lotofácil, Quina e Lotomania**).
 
@@ -171,5 +173,3 @@ Acesse **Actions → Atualizar Dados das Loterias (ETL Incremental) → Run work
 
 * **v1:** Estrutura modular com `uv`, ETL incremental em Parquet via GitHub Actions, análise de frequências, gerador com `RandomForestClassifier`, simulador de bolão (Oficial CAIXA vs. Informal), CI com Ruff/Pytest e deploy no Streamlit Cloud.
 * **v2:** Filtros estatísticos dinâmicos, dezenas fixas/excluídas, perfis de aposta (*Equilibrado*, *Quentes*, *Atrasadas*), gráfico de quadrantes *Quentes × Frias*, Backtesting *Out-of-Time*, notificações por e-mail via SMTP, Dependabot, conferidor de jogos (manual e via planilha `.xlsx`/`.csv` com análise coletiva) e otimização de fluidez com `@st.fragment`.
-
----
