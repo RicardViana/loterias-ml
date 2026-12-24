@@ -19,7 +19,7 @@ jobs:
 
     steps:
       - name: Checkout do repositório
-        uses: actions/checkout@v7
+        uses: actions/checkout@v6
 
       - name: Instalar uv
         uses: astral-sh/setup-uv@v7
@@ -41,10 +41,13 @@ jobs:
           if git diff --staged --quiet; then
             echo "Nenhum concurso novo encontrado."
             echo "atualizado=false" >> "$GITHUB_OUTPUT"
+            echo "arquivos=" >> "$GITHUB_OUTPUT"
           else
+            ARQUIVOS=$(git diff --staged --name-only | tr '\n' ',' | sed 's/,$//')
             git commit -m "chore(data): atualiza resultados das loterias via ETL incremental"
             git push
             echo "atualizado=true" >> "$GITHUB_OUTPUT"
+            echo "arquivos=$ARQUIVOS" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Notificar por e-mail (novos resultados)
@@ -53,7 +56,10 @@ jobs:
           EMAIL_USER: ${{ secrets.EMAIL_USER }}
           EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
-        run: uv run --no-sync python -m loterias_ml.etl.notifier --status sucesso
+        run: >-
+          uv run --no-sync python -m loterias_ml.etl.notifier
+          --status sucesso
+          --atualizadas "${{ steps.commit.outputs.arquivos }}"
 
       - name: Notificar por e-mail (falha no ETL)
         if: failure()

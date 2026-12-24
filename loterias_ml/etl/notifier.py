@@ -1,94 +1,143 @@
 import argparse
-import logging
 import os
 import smtplib
-import ssl
 from email.message import EmailMessage
 from pathlib import Path
 
-import pandas as pd
-
 from loterias_ml.config import LOTERIAS
+from loterias_ml.services.storage import carregar_historico_parquet
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-logger = logging.getLogger(__name__)
+APP_URL = "https://loterias-ml.streamlit.app/"
+ACTIONS_URL_PADRAO = "https://github.com/RicardViana/loterias-ml/actions"
+SMTP_HOST = "smtp.gmail.com"
+SMTP_PORT = 465
 
 
-def montar_resumo_parquets(pasta_dados: Path = Path("data")) -> str:
-    """Lê o último concurso salvo em cada Parquet para incluir no corpo do e-mail."""
-    linhas = []
+def extrair_slugs_atualizados(atualizadas_raw: str) -> set[str]:
+    """Converte lista separada por vírgula (caminhos ou slugs) em conjunto de slugs."""
+    if not atualizadas_raw:
+        return set()
+    return {Path(item.strip()).stem.lower() for item in atualizadas_raw.split(",") if item.strip()}
+
+
+def _obter_url_execucao() -> str:
+    repo = os.getenv("GITHUB_REPOSITORY")
+    run_id = os.getenv("GITHUB_RUN_ID")
+    if repo and run_id:
+        return f"https://github.com/{repo}/actions/runs/{run_id}"
+    return ACTIONS_URL_PADRAO
+
+
+def _coletar_resumo_loterias(
+    slugs_atualizados: set[str],
+) -> tuple[list[str], list[str], list[str]]:
+    """Retorna linhas de novos concursos, nomes atualizados e todos os últimos resultados."""
+    linhas_novos: list[str] = []
+    nomes_novos: list[str] = []
+    linhas_ultimos: list[str] = []
+
     for cfg in LOTERIAS.values():
-        caminho = pasta_dados / f"{cfg.slug}.parquet"
-        if not caminho.exists():
+        try:
+            df = carregar_historico_parquet(cfg.slug)
+        except FileNotFoundError:
             continue
-        df = pd.read_parquet(caminho).sort_values("concurso")
-        ultimo = df.iloc[-1]
-        dezenas = " - ".join(f"{int(d):02d}" for d in sorted(ultimo["dezenas"]))
-        linhas.append(
-            f"- {cfg.nome}: Concurso #{ultimo['concurso']} ({ultimo['data']}) | {dezenas}"
-        )
-    return "\n".join(linhas) if linhas else "Nenhum arquivo Parquet encontrado."
+
+        if df.empty:
+            continue
+
+        ultimo = df.sort_values("concurso").iloc[-1]
+        concurso = int(ultimo["concurso"])
+        data_str = str(ultimo["data"])
+        dezenas_fmt = " - ".join(f"{int(d):02d}" for d in sorted(ultimo["dezenas"]))
+
+        linhas_ultimos.append(f"- {cfg.nome}: Concurso #{concurso} ({data_str}) | {dezenas_fmt}")
+
+        if cfg.slug.lower() in slugs_atualizados:
+            linhas_novos.append(f"- {cfg.nome}: Concurso #{concurso} ({data_str})")
+            nomes_novos.append(cfg.nome)
+
+    return linhas_novos, nomes_novos, linhas_ultimos
 
 
-def montar_email(status: str, pasta_dados: Path = Path("data")) -> tuple[str, str]:
-    """Gera assunto e corpo da mensagem de acordo com o status do ETL."""
-    repo = os.getenv("GITHUB_REPOSITORY", "RicardViana/loterias-ml")
-    server = os.getenv("GITHUB_SERVER_URL", "https://github.com")
-    run_id = os.getenv("GITHUB_RUN_ID", "")
-    url_run = f"{server}/{repo}/actions/runs/{run_id}" if run_id else f"{server}/{repo}/actions"
+def montar_email(
+    status: str,
+    slugs_atualizados: set[str] | None = None,
+) -> tuple[str, str]:
+    """Monta assunto e corpo do e-mail de notificação do ETL."""
+    url_log = _obter_url_execucao()
+    bloco_rodape = f"App em produção: {APP_URL}\nLog da execução: {url_log}"
 
-    if status == "sucesso":
-        assunto = "[Loterias ML] Novos resultados atualizados"
-        resumo = montar_resumo_parquets(pasta_dados)
-        corpo = (
-            "O ETL incremental encontrou e salvou novos concursos:\n\n"
-            f"{resumo}\n\n"
-            "App em produção: https://loterias-ml.streamlit.app/\n"
-            f"Log da execução: {url_run}\n"
-        )
-    else:
+    if status != "sucesso":
         assunto = "[Loterias ML] Falha na execução do ETL"
         corpo = (
-            "O workflow de atualização diária das loterias falhou.\n\n"
-            f"Verifique o log completo em: {url_run}\n"
+            "O pipeline de ETL incremental falhou durante a execução.\n\n"
+            "Verifique os detalhes no log do GitHub Actions:\n"
+            f"{bloco_rodape}\n"
         )
+        return assunto, corpo
+
+    slugs = slugs_atualizados or set()
+    linhas_novos, nomes_novos, linhas_ultimos = _coletar_resumo_loterias(slugs)
+
+    if linhas_novos:
+        nomes_str = ", ".join(nomes_novos)
+        assunto = f"[Loterias ML] Novos resultados atualizados ({nomes_str})"
+        bloco_novos = "O ETL incremental encontrou e salvou novos concursos:\n\n" + "\n".join(
+            linhas_novos
+        )
+    else:
+        assunto = "[Loterias ML] Resumo do ETL (nenhum concurso novo)"
+        bloco_novos = "Execução concluída sem novos concursos (disparo de teste)."
+
+    bloco_ultimos = "Últimos resultados:\n\n" + (
+        "\n".join(linhas_ultimos) if linhas_ultimos else "- Nenhum histórico disponível."
+    )
+
+    corpo = f"{bloco_novos}\n\n{bloco_ultimos}\n\n{bloco_rodape}\n"
     return assunto, corpo
 
 
-def enviar_email(status: str) -> bool:
-    """Envia e-mail via SMTP (Gmail por padrão) usando variáveis de ambiente."""
-    user = os.getenv("EMAIL_USER", "").strip()
-    password = os.getenv("EMAIL_PASS", "").strip()
-    destinatario = os.getenv("EMAIL_TO", "").strip() or user
-    smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com")
-    smtp_port = int(os.getenv("SMTP_PORT", "465"))
+def enviar_email(status: str, atualizadas_raw: str = "") -> bool:
+    email_user = os.getenv("EMAIL_USER")
+    email_pass = os.getenv("EMAIL_PASS")
+    email_to = os.getenv("EMAIL_TO")
 
-    if not user or not password:
-        logger.warning("Secrets EMAIL_USER/EMAIL_PASS não configurados. Notificação ignorada.")
+    if not all([email_user, email_pass, email_to]):
+        print("Variáveis EMAIL_USER, EMAIL_PASS ou EMAIL_TO não configuradas. Envio ignorado.")
         return False
 
-    assunto, corpo = montar_email(status)
+    slugs = extrair_slugs_atualizados(atualizadas_raw)
+    assunto, corpo = montar_email(status=status, slugs_atualizados=slugs)
 
     msg = EmailMessage()
     msg["Subject"] = assunto
-    msg["From"] = user
-    msg["To"] = destinatario
+    msg["From"] = str(email_user)
+    msg["To"] = str(email_to)
     msg.set_content(corpo)
 
-    contexto = ssl.create_default_context()
-    with smtplib.SMTP_SSL(smtp_host, smtp_port, context=contexto) as servidor:
-        servidor.login(user, password)
-        servidor.send_message(msg)
+    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT) as smtp:
+        smtp.login(str(email_user), str(email_pass))
+        smtp.send_message(msg)
 
-    logger.info("E-mail de notificação (%s) enviado para %s.", status, destinatario)
+    print(f"E-mail de notificação ({status}) enviado para {email_to}.")
     return True
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Notificador por e-mail do ETL Loterias ML.")
-    parser.add_argument("--status", choices=["sucesso", "erro"], required=True)
+    parser = argparse.ArgumentParser(description="Envia notificação por e-mail do ETL.")
+    parser.add_argument(
+        "--status",
+        choices=["sucesso", "erro"],
+        required=True,
+        help="Status final da execução do ETL.",
+    )
+    parser.add_argument(
+        "--atualizadas",
+        default="",
+        help="Arquivos ou slugs atualizados separados por vírgula.",
+    )
     args = parser.parse_args()
-    enviar_email(args.status)
+    enviar_email(status=args.status, atualizadas_raw=args.atualizadas)
 
 
 if __name__ == "__main__":
