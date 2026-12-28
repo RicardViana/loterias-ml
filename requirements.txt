@@ -68,7 +68,7 @@ pandas==3.1.2
     #   streamlit
 pillow==13.0.0
     # via streamlit
-plotly==7.2.0
+plotly==7.3.0
     # via loterias-ml
 protobuf==7.37.1
     # via streamlit
