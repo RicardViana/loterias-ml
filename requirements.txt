@@ -100,7 +100,7 @@ scipy==1.18.1
     # via scikit-learn
 starlette==1.11.2
     # via streamlit
-streamlit==1.68.0
+streamlit==1.69.0
     # via loterias-ml
 threadpoolctl==3.8.0
     # via scikit-learn
